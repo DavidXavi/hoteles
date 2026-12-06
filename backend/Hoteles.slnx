@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/Capas/">
+    <Project Path="Hoteles.Api/Hoteles.Api.csproj" Id="1421fb43-200b-4d56-810f-1e947842487b" />
+    <Project Path="Hoteles.Application/Hoteles.Application.csproj" Id="7ff1ac0b-040d-4d31-bdbc-9d12fb8b18b3" />
+    <Project Path="Hoteles.Domain/Hoteles.Domain.csproj" Id="a349d3cc-cc05-4237-a994-d38ea7d0fa83" />
+    <Project Path="Hoteles.Infrastructure/Hoteles.Infrastructure.csproj" Id="eb6a4ffb-1a6e-4d9e-a0b6-ed47b10f74fc" />
+  </Folder>
+  <Folder Name="/Migraciones/">
+    <Project Path="Hoteles.Migrations.PostgreSql/Hoteles.Migrations.PostgreSql.csproj" Id="c9367292-ff2f-4a12-8876-eacc1ff941e3" />
+    <Project Path="Hoteles.Migrations.SqlServer/Hoteles.Migrations.SqlServer.csproj" Id="61daaed1-6d95-42f8-b31b-66989af490a2" />
+  </Folder>
+</Solution>

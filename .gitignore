@@ -1,0 +1,35 @@
+# Compilación de .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.binlog
+
+# Logs de Serilog (fase 9 de GUIA_BACKEND)
+logs/
+
+# Frontend (Vite)
+node_modules/
+dist/
+*.local
+
+# Secretos: el .env real nunca va a Git, solo .env.example
+.env
+.env.*
+!.env.example
+
+# Archivos que deja el pipeline en el servidor (GUIA_DESPLIEGUE, D3)
+deploy/migracion.sql
+*.dump
+
+# Editores y sistema operativo
+.idea/
+.vscode/*
+!.vscode/extensions.json
+Thumbs.db
+.DS_Store
+
+# Python (scripts/)
+__pycache__/
