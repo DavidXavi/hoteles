@@ -58,8 +58,10 @@ app.MapFallbackToFile("index.html");                     // nueva
   404. Sin esta línea, devolvería la página de React con 200 y el error sería
   difícil de ver.
 
-Mientras no exista el frontend, crea `Hoteles.Api/wwwroot/index.html` con
-cualquier texto para probar.
+Opcional, solo para probar: mientras no exista el frontend, crea
+`Hoteles.Api/wwwroot/index.html` con cualquier texto y verás que la API lo
+entrega en `/`. Cuando exista el frontend, bórralo: el `index.html` real lo
+pone la compilación de React.
 
 ### A2. Publicar
 
@@ -923,8 +925,9 @@ en GitHub, en el repositorio, Settings, Deploy keys, sin permiso de escritura.
 En el repositorio en GitHub:
 
 1. Settings, Environments, New environment. Nombre: `produccion`.
-2. Si quieres aprobar cada despliegue, marca "Required reviewers" y agrégate.
-   El pipeline se detendrá antes de desplegar hasta que apruebes.
+2. Opcional: si quieres aprobar cada despliegue, marca "Required reviewers"
+   y agrégate. El pipeline se detendrá antes de desplegar hasta que apruebes.
+   Si no lo marcas, cada push a `main` se despliega solo.
 3. En ese ambiente, en Environment secrets, agrega:
 
 | Secreto | Valor |
@@ -936,8 +939,9 @@ En el repositorio en GitHub:
 
 Los secretos no se ven en los logs: GitHub los reemplaza por `***`.
 
-En el servidor, agrega `deploy/migracion.sql` al `.gitignore` del repositorio
-para que el `git pull` no choque con el archivo que copia el pipeline.
+El `.gitignore` del repositorio ya ignora `deploy/migracion.sql` (ver
+`GUIA_GIT.md`), así el `git pull` del servidor no choca con el archivo que
+copia el pipeline.
 
 ### D4. Probarlo
 
@@ -947,8 +951,9 @@ para que el `git pull` no choque con el archivo que copia el pipeline.
 3. Si un paso falla, se pone en rojo y los siguientes no corren. Abre el paso
    para ver el error.
 
-Para probar la CI sin desplegar, crea una rama, súbela y abre un pull request
-hacia `main`: solo corre `compilar-y-probar`.
+Opcional: para probar la CI sin desplegar, crea una rama, súbela y abre un
+pull request hacia `main`: solo corre `compilar-y-probar`. Puedes cerrar el
+pull request sin fusionarlo.
 
 ### D5. Para Windows Server
 

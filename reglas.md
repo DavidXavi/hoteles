@@ -23,6 +23,7 @@ este sistema debe tener notificaciones push con SignalR segun los roles, los rol
     vendedor:
     almacen:
     limpieza:
+    superadmin: el de sistemas, supervisa a todas las empresas y sus hoteles. Solo lectura: KPI de ingresos y salidas de los usuarios en sus sesiones y KPI de los modulos importantes (ocupacion, ingresos, reservas web, limpieza). No opera ningun modulo ni ve datos de huespedes. Se crea en la base, no desde la API
 
 el sistema debe tener un modulo de almacen de ingresos y salida donde cada habitacion pueda pedir varios productos y en algunos casos poder ser devueltos y registrarlos como venta y a futuro podria generar facturas, boletas y poder anularlas
 

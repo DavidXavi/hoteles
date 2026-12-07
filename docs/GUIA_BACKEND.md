@@ -73,6 +73,9 @@ hoteles/                                   un repositorio de Git propio
     Hoteles.Domain/                        (fase 1)
       Comun/
         EntidadAuditable.cs                (fase 4)
+        Texto.cs                           limpia caracteres ocultos (fase 4)
+        ReglaException.cs                  regla del negocio no cumplida (fase 4)
+        IPerteneceAEmpresa.cs              entidades filtradas por empresa (fase 10)
       Empresas/
         Empresa.cs                         (fase 4)
         Hotel.cs                           (fase 4)
@@ -89,36 +92,57 @@ hoteles/                                   un repositorio de Git propio
     Hoteles.Application/                   (fase 1)
       Comun/
         IAppDbContext.cs                   (fase 5)
-        IUsuarioActual.cs                  (después)
-        Result.cs                          (después)
+        IUsuarioActual.cs                  (fase 6)
+        IContextoAuditoria.cs              quién, desde dónde y en qué petición (fase 10)
+        Resultado.cs                       éxito con dato o error con mensaje (fase 8)
+        Pagina.cs                          listas paginadas (después)
+        PaginaCursor.cs                    paginación por cursor para tablas grandes (fase 11)
+      Empresas/
+        CrearHotel.cs                      primer caso de uso (fase 8)
+      Correos/                             plantillas y envío de correos (después)
       Catalogos/
         CatalogoServicio.cs                (GUIA_CATALOGOS)
         RegistroCatalogos.cs               (GUIA_CATALOGOS)
       Reservas/                            un archivo por caso de uso (después)
         RegistrarReserva.cs
         CancelarReserva.cs
-        ListarReservas.cs
+        ListarReservas.cs                  con cursor (fase 11)
+        OcupacionPorDia.cs                 (fase 11)
+        MarcarNoPresentados.cs             cambio masivo con ExecuteUpdate (fase 11)
+        IReporteOcupacion.cs               solo si el reporte necesita SQL propio (fase 11)
       Seguridad/                           (después)
         PermisosDeRol.cs                   lee los permisos del rol, con caché
         EditarPermisosRol.cs               guarda y borra esa caché
         IniciarSesion.cs
+      Sistema/                             solo lectura, para el superadministrador (después)
+        ResumenSesiones.cs                 ingresos y salidas por empresa
       Habitaciones/  Almacen/  Ventas/  Limpieza/  Kpi/   (después)
 
     Hoteles.Infrastructure/                (fase 1)
       DependencyInjection.cs               (fase 6)
       Datos/
-        AppDbContext.cs                    (fase 5)
+        AppDbContext.cs                    (fase 5; filtro por empresa en la fase 10)
+        DatosDemo.cs                       datos de prueba, solo en Development (fase 7)
+        DatosIniciales.cs                  comando crear-superadmin (fase 7, cuando exista Usuario)
         CatalogosModelo.cs                 (GUIA_CATALOGOS)
         Configuraciones/
           EmpresaConfiguracion.cs          (fase 5)
           HotelConfiguracion.cs            (fase 5)
+        Auditoria/
+          AuditoriaCambio.cs               historial de cambios, tabla técnica (fase 10)
         Interceptores/
-          AuditoriaInterceptor.cs          (después)
+          AuditoriaInterceptor.cs          llena la auditoría y guarda el historial (fase 10)
+          ConsultaLentaInterceptor.cs      registra las consultas lentas (fase 11)
       Reportes/
-        PostgreSql/  SqlServer/            consultas Dapper por motor (después)
+        PostgreSql/  SqlServer/            SQL propio por motor con SqlQuery de EF Core (fase 11)
       Seguridad/                           (después)
         GeneradorTokens.cs                 token de acceso (JWT) y de refresco
         HasherContrasenas.cs               BCrypt
+      Correos/                             (después)
+        FluidPlantillas.cs                 arma el HTML con Fluid
+        SmtpCorreo.cs                      envía con MailKit
+      Jobs/
+        ContextoAuditoriaSistema.cs        usuario 1 "sistema" para los procesos de Hangfire (fase 10)
 
     Hoteles.Migrations.PostgreSql/         (fase 1)
       Migrations/                          la genera Add-Migration (fase 7)
@@ -133,13 +157,18 @@ hoteles/                                   un repositorio de Git propio
       Controllers/
         HotelesController.cs               (fase 8)
         CatalogosController.cs             (GUIA_CATALOGOS)
+        SistemaController.cs               KPI de todas las empresas, política Sistema (después)
       Middleware/                          middlewares propios; los permisos no van aquí
-        MedirTiempoMiddleware.cs           (fase 6, ejercicio; se borra en la fase 9)
+        MedirTiempoMiddleware.cs           (fase 6, ejercicio opcional; se borra en la fase 9)
+        ManejadorReglas.cs                 ReglaException a 400 (fase 8)
+        ManejadorBaseDatos.cs              duplicado o en uso a 409 (fase 10)
       Seguridad/                           verificación de permisos (después)
         PermisoRequisito.cs                módulo y acción que pide el endpoint
         PermisoPolicyProvider.cs           arma la política "reservas.crear" al vuelo
         PermisoHandler.cs                  lee el rol del token y decide si pasa
         UsuarioActual.cs                   implementa IUsuarioActual con los claims
+        UsuarioDesarrollo.cs               usuario fijo, solo en Development, hasta Seguridad (fase 8)
+        ContextoAuditoriaHttp.cs           implementa IContextoAuditoria con la petición (fase 10)
       Hubs/
         HotelHub.cs                        SignalR (después)
       wwwroot/                             el frontend compilado (GUIA_DESPLIEGUE, A)
@@ -216,6 +245,10 @@ Dos decisiones que te van a preguntar:
   cada petición. Son pocos datos y cambian casi nunca: guardarlos en memoria
   ahorra una consulta por petición.
 
+El superadministrador (sistemas, supervisa todas las empresas) no pasa por
+este recorrido: no tiene rol. Sus endpoints, en `/api/sistema`, piden la
+política fija `Sistema`. Detalle en la fase 6, "El superadministrador".
+
 `PermisosDeRol` va en Application porque es un caso de uso que también usa
 `EditarPermisosRol`. El handler va en Api porque depende de la autorización
 de ASP.NET Core. El código completo está en la parte de Seguridad.
@@ -244,7 +277,7 @@ para un problema distinto.
 | Monolito modular | Una sola aplicación que se despliega junta, pero dividida por módulos de negocio (Seguridad, Habitaciones, Reservas, Almacén, Limpieza, Ventas), cada uno en su carpeta y sin meterse en los datos del otro. | Un sistema de hoteles con un equipo chico no necesita microservicios: traerían red entre servicios, transacciones distribuidas y varios despliegues. Si un módulo crece mucho, ya está separado y se puede sacar después. |
 | Clean Architecture | Capas Domain, Application, Infrastructure y Api, con las dependencias apuntando hacia el dominio. | Las reglas pueden cambiar de base de datos (PostgreSQL o SQL Server) y de framework sin tocar el negocio. El dominio se prueba solo, sin base ni HTTP. |
 | Vertical slice | Dentro de Application, un archivo por caso de uso (`RegistrarReserva.cs`, `CancelarReserva.cs`), no un `ReservaService` con 40 métodos. | Un cambio toca un archivo. En zenda-backend los servicios por entidad crecieron hasta mezclar todo; esto lo evita. |
-| CQRS ligero | Las lecturas (listados, KPI, reportes) van separadas de las escrituras (comandos con reglas). La misma base para las dos. | Las lecturas se optimizan solas (`AsNoTracking`, proyecciones, Dapper en reportes) sin arriesgar las reglas de las escrituras. No es CQRS con dos bases ni con eventos: eso sería exagerado aquí. |
+| CQRS ligero | Las lecturas (listados, KPI, reportes) van separadas de las escrituras (comandos con reglas). La misma base para las dos. | Las lecturas se optimizan solas (`AsNoTracking`, proyecciones, SQL propio con `SqlQuery` en reportes, fase 11) sin arriesgar las reglas de las escrituras. No es CQRS con dos bases ni con eventos: eso sería exagerado aquí. |
 | Multiempresa por columna | Una sola base; las tablas de cada empresa llevan `id_empresa` y las operativas `id_hotel`, y las consultas filtran por ellas. | Un administrador maneja varios hoteles. Una base por empresa multiplicaría las migraciones y los respaldos. |
 
 Onion y Hexagonal (puertos y adaptadores) son la misma idea con otros
@@ -266,7 +299,7 @@ aparecen.
 | Modelo de dominio rico | `Empresa`, `Hotel` (fase 4); después `Reserva.Cancelar()` | La entidad protege sus datos y valida al cambiar. Es imposible crear una empresa con un RUC de 8 dígitos. |
 | Template Method | `CatalogoServicio<T>` (GUIA_CATALOGOS) | El algoritmo del CRUD es uno solo; la versión de empresa sobrescribe dos pasos (filtrar y asignar empresa). |
 | Registro con lista blanca | `RegistroCatalogos` (GUIA_CATALOGOS) | La URL elige el catálogo, pero solo entre los registrados: el texto de la URL nunca llega a la base. |
-| Interceptor | Auditoría en EF Core, en partes siguientes | Llena `usuario_crea` y `fecha_edita` en un solo lugar, sin repetirlo en cada caso de uso. |
+| Interceptor | Auditoría en EF Core (fase 10), consultas lentas (fase 11) | Llena `usuario_crea` y `fecha_edita` en un solo lugar, sin repetirlo en cada caso de uso. |
 | Result | Errores de negocio, en partes siguientes | "Habitación ocupada" es un resultado esperado, no una excepción. Las excepciones quedan para lo que de verdad falla. |
 | Publicar y suscribir | SignalR por grupos de hotel y rol, en partes siguientes | El check-out avisa al grupo de limpieza sin saber quién está conectado. |
 | Clave de idempotencia | Reserva web y webhook de pago, en partes siguientes | Si el pedido llega dos veces (doble clic, reintento de la pasarela), no se crea dos veces. |
@@ -285,6 +318,80 @@ configuración) y Factory (`IHttpClientFactory`).
 | AutoMapper | Comercial desde la versión 15. Oculta errores de mapeo hasta tiempo de ejecución; un `Select` o un constructor se revisan al compilar. |
 | Repositorio genérico (`IRepository<T>`) | Duplica lo que `DbContext` ya hace y esconde LINQ. |
 | Microservicios | Ver la tabla de arquitectura. |
+
+### EF Core frente a zenda y frente a otros ORM
+
+zenda usaba NPoco, `SqlDataReader` a mano y procedimientos almacenados. Esto
+es lo que EF Core resuelve, igual en PostgreSQL y SQL Server:
+
+| En zenda | Con EF Core | Dónde |
+|---|---|---|
+| 40 líneas de `reader.IsDBNull(...)` por consulta | Un `Select` a un DTO | Fase 8 |
+| Un SP por consulta, en T-SQL | LINQ que cada proveedor traduce a su SQL | Fase 8 |
+| `ApplyAsync` de auditoría en cada método | Un interceptor en `SaveChanges` | Fase 10 |
+| La empresa filtrada a mano en cada consulta | Filtro global con `HasQueryFilter` | Fase 10 |
+| Transacción abierta a mano en cada método | `SaveChanges` guarda todo en una transacción | Fase 5 |
+| Scripts `update-AAAA-MM-DD.sql` sueltos | Migraciones versionadas, una carpeta por motor | Fase 7 |
+| Duplicado o FK como texto de error | `UniqueConstraintException` y `ReferenceConstraintException`, 409 | Fase 10 |
+| `NOLOCK` en los SP | No se usa: `READ_COMMITTED_SNAPSHOT` en SQL Server, MVCC en PostgreSQL | Fase 11 |
+
+Lo que no resuelve ningún ORM, porque es diseño: tragarse las excepciones
+(se corrige con `UseExceptionHandler`), sanear con regex (validar y codificar
+la salida, fase 8) y poner atributos del ORM en las entidades (la
+configuración va en Infrastructure, fase 5).
+
+Lo que EF Core no esconde entre motores, y te puede morder al cambiar:
+
+| Diferencia | SQL Server | PostgreSQL | Qué hacer |
+|---|---|---|---|
+| Mayúsculas | `'Centro' = 'centro'` es verdadero (collation sin distinción) | Es falso | Collation ICU sin mayúsculas en PostgreSQL (fase 10). Probado: sin ella, "Hotel Sur" y "hotel sur" entraban como dos hoteles |
+| Fechas | `datetime2` devuelve `DateTime` con `Kind = Unspecified` | `timestamptz` exige UTC y devuelve `Kind = Utc` | Guardar siempre UTC (`TimeProvider.GetUtcNow()`) y tratar lo leído como UTC |
+| Nombres | Indiferente a mayúsculas | Sin comillas pasa a minúsculas | snake_case en los dos (`UseSnakeCaseNamingConvention`) |
+| Concurrencia nativa | `rowversion` | `xmin` | Una columna `version` propia |
+| SQL propio con `WITH` | No se puede componer LINQ encima | Sí | No componer (fase 11) |
+
+La diferencia de `Kind` la vi en la prueba de auditoría: la misma
+`fecha_crea` volvió como `Utc` de PostgreSQL y como `Unspecified` de SQL
+Server.
+
+#### ¿Y si cambio EF Core por NPoco o Dapper?
+
+Domain y Api casi no cambian. Application e Infrastructure, mucho. Lo probé
+con Dapper 2.1 y NPoco 6.5 en PostgreSQL 18:
+
+| Hoy con EF Core | Dapper | NPoco |
+|---|---|---|
+| Consultas LINQ en los casos de uso | El SQL depende del motor y no puede vivir en Application: hace falta un repositorio por módulo | Igual |
+| INSERT y UPDATE | A mano | `db.Insert` y `db.Update` |
+| Paginación | SQL por motor | `db.Page<T>()` |
+| Auditoría | A mano en cada INSERT y UPDATE | Tiene `IDataInterceptor` (probado: llenó los campos solo), pero `Update` escribe todas las columnas: un `UsuarioCrea = 999` se grabó |
+| Historial antes y después | A mano | A mano: no hay seguimiento de cambios |
+| Filtro por empresa | `WHERE` en cada consulta | Igual |
+| Migraciones | DbUp o FluentMigrator | Igual |
+
+Las dos crean entidades con constructor privado y `private set`, así que
+Domain no cambia si el mapeo queda en Infrastructure. En zenda las entidades
+tenían atributos de NPoco, y eso ataba Domain al ORM.
+
+Application usa `DbSet` y LINQ a propósito (fase 5). Esconder EF Core detrás
+de repositorios costaría código desde el primer día por un cambio que casi
+nunca pasa. Cambiar de motor es más probable, y eso EF Core ya lo cubre.
+
+<details><summary>Preguntas de entrevista</summary>
+
+1. ¿Tu arquitectura te permite cambiar de ORM?
+   Sin tocar Domain ni Api, sí. Application depende de EF Core a propósito:
+   `DbContext` ya es repositorio y unidad de trabajo, y envolverlo duplica
+   código. Lo aislado es el motor, que es el cambio más probable.
+2. ¿Qué te da EF Core frente a un micro ORM?
+   Seguimiento de cambios, interceptores, filtros globales, migraciones y
+   SQL por motor. Con Dapper o NPoco eso se escribe a mano en cada método.
+3. ¿Qué diferencias entre motores no resuelve EF Core?
+   La collation (mayúsculas), el tipo de fecha y su `Kind`, los nombres de
+   tablas y la concurrencia nativa. Por eso normalizo el texto, guardo en UTC,
+   uso snake_case y una columna `version`, y pruebo en los dos motores.
+
+</details>
 
 ### SOLID en este proyecto
 
@@ -521,7 +628,7 @@ psql -U postgres
 Pide la contraseña de `postgres`. Dentro de `psql`:
 
 ```sql
-CREATE ROLE hoteles_app LOGIN PASSWORD 'pon_aqui_una_clave_larga';
+CREATE ROLE hoteles_app LOGIN PASSWORD 'j@vierd764_'; -- clave provisional local
 CREATE DATABASE hoteles OWNER hoteles_app;
 \q
 ```
@@ -861,19 +968,31 @@ Luego ábrelos (Archivo, Abrir, Archivo) y pega el contenido:
 #### .editorconfig
 
 ```ini
+# Este archivo es el último: no se buscan otros .editorconfig en las carpetas de arriba
 root = true
 
+# Para todos los archivos
 [*]
+# Guarda en UTF-8 para que las tildes y la ñ no salgan como símbolos raros
 charset = utf-8
+# Sangría con espacios, no con tabulaciones: se ve igual en cualquier editor
 indent_style = space
+# Deja una línea vacía al final del archivo; Git no marca el cambio "\ No newline at end of file"
 insert_final_newline = true
+# Borra los espacios sobrantes al final de cada línea al guardar
 trim_trailing_whitespace = true
 
+# Archivos de configuración: sangría de 2 espacios, la costumbre en JSON, XML y YAML
 [*.{json,xml,csproj,props,slnx,yml}]
 indent_size = 2
 
+# Código C#
 [*.cs]
+# Sangría de 4 espacios, la convención de .NET
 indent_size = 4
+# Obliga a "namespace Hoteles.Domain;" en una línea, sin llaves que metan todo
+# el archivo un nivel adentro. ":warning" la vuelve aviso, y con
+# TreatWarningsAsErrors, un error al compilar
 csharp_style_namespace_declarations = file_scoped:warning
 # CA1716 protege a quien use la biblioteca desde Visual Basic (Set es palabra
 # reservada allí). Este proyecto es solo C#, y Set<T>() es el nombre de EF Core.
@@ -883,15 +1002,24 @@ dotnet_diagnostic.CA1716.severity = none
 [**/Migrations/*.cs]
 generated_code = true
 
-# En las pruebas el nombre lleva guiones bajos: Metodo_Caso_Resultado
+# En las pruebas el nombre lleva guiones bajos: Metodo_Caso_Resultado.
+# CA1707 prohíbe guiones bajos en nombres públicos; aquí se apaga solo en
+# los proyectos que terminan en Tests
 [*Tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
 ```
 
-- `root = true`: Visual Studio no sigue buscando otro `.editorconfig` en las
-  carpetas de arriba.
-- `file_scoped:warning`: obliga a `namespace Hoteles.Domain;` (una línea) en
-  vez de las llaves que meten todo el archivo un nivel adentro.
+Cómo se lee:
+
+- Cada línea entre corchetes (`[*.cs]`) es una sección: dice a qué archivos
+  se aplican las líneas de abajo, hasta la siguiente sección. `*` es
+  cualquier nombre, `**` cualquier carpeta, y `{json,xml}` es una lista.
+- Los comentarios van en su propia línea, empezando con `#`. Al final de una
+  línea de regla no se garantiza que el editor los ignore.
+- Si dos secciones tocan al mismo archivo, gana la que está más abajo.
+- `generated_code = true`: los analizadores no revisan esos archivos. Las
+  migraciones las escribe EF Core y se regeneran: corregirlas a mano no
+  sirve.
 - Cada regla que se apaga lleva su motivo en un comentario. Apagar reglas sin
   explicar por qué es lo primero que observa una revisión de código.
 
@@ -901,10 +1029,32 @@ compila con estas reglas (probado con .NET 11). Cuando te salga un error
 CAxxxx en tu propio código, el enlace del mensaje explica la regla y cómo
 corregirla: corrígelo, no lo apagues.
 
-Prueba que la auditoría funciona. Agrega a `Hoteles.Domain` un paquete viejo
-con una vulnerabilidad conocida:
+##### Prueba opcional: la auditoría de paquetes (no es parte del proyecto)
+
+Este paso es solo para probar y puedes saltártelo. Instalas a
+propósito un paquete viejo con una vulnerabilidad conocida, ves que la
+compilación falla y lo quitas. El paquete no se usa en el proyecto: solo
+sirve para comprobar que `NuGetAuditMode` y `TreatWarningsAsErrors` hacen su
+trabajo. Así, el día que un paquete real tenga una vulnerabilidad, sabrás
+que el build te va a frenar y qué error vas a ver. Si te lo saltas, no pasa
+nada; si lo haces, no olvides quitarlo al final.
+
+Dónde escribirlo: en PowerShell, ubicado en la carpeta `hoteles\backend`, la
+que tiene `Hoteles.slnx`. Sirve cualquiera de estas dos:
+
+- La terminal de Visual Studio: menú Ver, Terminal. Abre "Developer
+  PowerShell" y ya está en la carpeta de la solución.
+- PowerShell suelto (o la terminal de VS Code): entra a la carpeta con `cd`,
+  como en la primera línea de abajo.
+
+Los comandos `dotnet` son iguales en PowerShell, cmd o Git Bash; lo que cambia
+entre ellos es el `cd` y cómo se escriben las rutas. `Hoteles.Domain` es la
+carpeta del proyecto, relativa a donde estás: si no estás en `backend`, sale
+`No se encuentra el proyecto o directorio "Hoteles.Domain"`.
 
 ```powershell
+cd C:\Users\User\source\repo-javier\hoteles\backend
+# Solo para la prueba: paquete viejo y vulnerable, se quita abajo
 dotnet add Hoteles.Domain package System.Text.Json --version 8.0.0
 dotnet build
 ```
@@ -912,21 +1062,61 @@ dotnet build
 Desde el `dotnet add` ya avisa, y el build falla con
 `error NU1903: Advertencia como error: El paquete "System.Text.Json" 8.0.0
 tiene una vulnerabilidad de gravedad alta conocida`, con el enlace al aviso de
-GitHub. También sale `NU1510`: el paquete ya viene incluido en .NET 11 y no
-hace falta referenciarlo. Quítalo:
+GitHub (salen dos, una por cada vulnerabilidad). También sale `NU1510`: el
+paquete ya viene incluido en .NET 11 y no hace falta referenciarlo. El build
+termina con `Restaurar error con 3 errores`: se detuvo al revisar los
+paquetes, antes de compilar el código.
+
+Si hiciste la prueba, este paso es obligatorio: quita el paquete, en la misma
+carpeta `backend`. Si no lo quitas, el proyecto no vuelve a compilar.
 
 ```powershell
 dotnet remove Hoteles.Domain package System.Text.Json
+dotnet build
 ```
 
-Y la revisión de formato que corre el pipeline (`GUIA_DESPLIEGUE.md`, parte D):
+Listo cuando los 6 proyectos dicen "realizado correctamente" y el final dice
+`Compilación realizado correctamente`. Fin de la prueba opcional.
+
+##### Revisión de formato
+
+La que corre el pipeline (`GUIA_DESPLIEGUE.md`, parte D), también desde
+`backend`:
 
 ```powershell
 dotnet format Hoteles.slnx --verify-no-changes
 ```
 
-No cambia nada: si algún archivo no respeta el `.editorconfig`, lista dónde y
-termina con código 2. Sin `--verify-no-changes`, corrige los archivos.
+Qué es: `dotnet format` es un comando que viene dentro del SDK de .NET (desde
+.NET 6). No es una librería ni un paquete NuGet: no se instala, no va en
+ningún `.csproj` y no llega a la aplicación publicada.
+
+Dónde se ejecuta: en PowerShell (o la terminal de Visual Studio), ubicado en
+`hoteles\backend`, porque `Hoteles.slnx` es una ruta relativa a esa carpeta.
+
+Qué hace: lee el `.editorconfig` y revisa todos los proyectos de la solución
+en tres partes:
+
+| Parte | Qué revisa | Ejemplo de error |
+|---|---|---|
+| Espacios | Sangría, espacios sobrantes, saltos de línea | `error WHITESPACE: Corrija el formato de espacio en blanco` |
+| Estilo (reglas IDE) | Las reglas de estilo del `.editorconfig` | `error IDE0161: Convertir en namespace con ámbito de archivo` |
+| Analizadores (reglas CA) | Las que se pueden corregir solas | Las mismas que marca la compilación |
+
+Qué afecta, según cómo lo llames:
+
+| Comando | Toca tus archivos | Para qué |
+|---|---|---|
+| `dotnet format Hoteles.slnx --verify-no-changes` | No. Solo lista los problemas y termina con código 2 si hay alguno (0 si todo está bien) | Revisar. Es lo que corre el pipeline: con código 2, el paso falla y no se despliega |
+| `dotnet format Hoteles.slnx` | Sí: corrige y guarda los archivos | Arreglar todo de una vez antes del commit |
+
+Probado con .NET 11: un archivo con `namespace P { ... }` y espacios al final
+de una línea da `WHITESPACE` e `IDE0161` con código 2; `dotnet format` lo
+deja como `namespace P;` sin espacios, y la revisión siguiente termina con 0.
+
+Si no imprime nada, todo está en orden. La costumbre: antes de cada commit,
+`dotnet format Hoteles.slnx` para corregir y `dotnet build` para compilar.
+Revisa con `git diff` lo que cambió: corrige solo formato, no lógica.
 
 Listo cuando: Compilar, Compilar solución (Ctrl+Mayús+B) termina sin errores y
 el Explorador de soluciones muestra los 6 proyectos.
@@ -938,6 +1128,46 @@ el Explorador de soluciones muestra los 6 proyectos.
    Las reglas del negocio no dependen de la base de datos ni del framework
    web, así que se pueden probar solas y cambiar la infraestructura sin
    tocarlas.
+
+   Qué hace cada capa, de adentro hacia afuera:
+
+   - Domain (dominio): las reglas del negocio que serían ciertas aunque no
+     existiera el sistema. Entidades con su comportamiento y sus
+     invariantes (reglas que la entidad cumple siempre, sin importar quién
+     la use, y que se revisan sin ir a la base): el RUC de `Empresa` tiene
+     11 dígitos, una `Reserva` no acepta una salida anterior a la entrada,
+     una habitación ocupada no pasa a limpieza sin check-out. No conoce a
+     nadie: ni base de datos, ni HTTP, ni paquetes NuGet de infraestructura.
+     Es lo más estable y lo más fácil de probar.
+   - Application (aplicación): los casos de uso, lo que el usuario puede
+     hacer. `RegistrarReserva` valida los datos, pide las entidades, aplica
+     las reglas del dominio y guarda. Define las interfaces de lo que
+     necesita de afuera (`IAppDbContext`, `IUsuarioActual`, `ICorreo`), pero
+     no las implementa. Conoce solo a Domain.
+   - Infrastructure (infraestructura): los detalles técnicos. Implementa las
+     interfaces de Application: el `AppDbContext` de EF Core con PostgreSQL o
+     SQL Server, el generador de tokens, el hash de contraseñas, el envío de
+     correos. Si mañana cambias de base de datos o de proveedor de correo,
+     solo cambia esta capa.
+   - Api (presentación): la puerta de entrada. Recibe la petición HTTP,
+     autentica y autoriza, llama al caso de uso y convierte el resultado en
+     una respuesta (200, 201, 400, 404). No tiene reglas del negocio: un
+     controller delgado. También es la raíz de composición: en `Program.cs`
+     se conecta cada interfaz con su implementación, por eso es la única que
+     conoce a todas.
+   - Migrations.PostgreSql y Migrations.SqlServer no son capas: son el
+     historial de cambios de la base para cada motor, generado por EF Core.
+
+   La regla que une todo: las referencias apuntan hacia adentro
+   (Api, Infrastructure, Application, Domain). Una capa interna nunca conoce
+   a una externa; cuando la necesita, define una interfaz y la de afuera la
+   implementa (inversión de dependencias).
+
+   Si te piden un recorrido: `POST /api/reservas` entra por el controller
+   (Api), que llama a `RegistrarReserva` (Application); este crea la
+   `Reserva` y sus reglas la validan (Domain), y se guarda con el
+   `AppDbContext` (Infrastructure), que Application solo conoce como
+   `IAppDbContext`.
 2. ¿Qué diferencia hay entre una solución y un proyecto?
    El proyecto se compila y produce un ensamblado. La solución solo agrupa
    proyectos para trabajarlos juntos.
@@ -966,6 +1196,41 @@ el Explorador de soluciones muestra los 6 proyectos.
    cultura, logs que arman
    arreglos sin necesidad, nombres que chocan con otros lenguajes. Las reglas
    CA son de calidad; las IDE, de estilo.
+9. ¿La aplicación funciona sin `Directory.Build.props` y `.editorconfig`?
+   ¿Cambia algo en un CRUD?
+   Sí funciona, y el CRUD responde igual: mismos 201, 400, 404 y 409, mismos
+   datos en la base. Esos archivos solo revisan el código al compilar; no
+   cambian lo que hace la aplicación al ejecutarse. Sin ellos, los avisos ya
+   no frenan la compilación, hay menos reglas de calidad, un paquete
+   vulnerable solo avisa y el estilo no se obliga.
+   La excepción es `<Nullable>enable</Nullable>`, que sí cambia el
+   comportamiento: con Nullable activo, si un DTO tiene `string Nombre` y el
+   JSON llega sin `nombre`, ASP.NET Core responde 400 solo. Sin Nullable, el
+   valor nulo llega al caso de uso y termina en un 500 de la base o en un dato
+   vacío guardado. Por eso no depende solo de `Directory.Build.props`: las
+   plantillas ya lo ponen en cada `.csproj`.
+10. Entonces, ¿para qué tenerlos, si funciona igual?
+    Por lo que atrapan antes de llegar a producción. Una fecha convertida con
+    `ToString()` sin `CultureInfo` sale `6/12/2026` en tu PC (es-PE) y `12/6/2026`
+    en un servidor en inglés: el 6 de diciembre se lee como 12 de junio. Un
+    paquete con una vulnerabilidad
+    conocida se despliega sin que nadie se entere. Además, en este proyecto
+    el `Dockerfile` copia `Directory.Build.props` (sin él, `docker build`
+    falla) y el pipeline corre `dotnet format --verify-no-changes`, que sin
+    el `.editorconfig` revisa con otras reglas: lo que pasa en tu PC puede
+    fallar en GitHub.
+11. ¿Puedes quitar solo uno de los dos?
+    No conviene. Si dejas `Directory.Build.props` y quitas `.editorconfig`,
+    se activan las reglas que el `.editorconfig` apagaba con su motivo
+    (CA1716 por el `Set<T>()` de EF Core, CA1707 por los nombres de las
+    pruebas con guion bajo) y, como los avisos son errores, la compilación
+    falla. Van juntos.
+12. Te frenan los avisos mientras pruebas algo rápido. ¿Qué haces?
+    Pongo `TreatWarningsAsErrors` en `false` en mi PC: los avisos siguen
+    saliendo, pero no bloquean. Antes del commit lo vuelvo a `true` y corrijo
+    los avisos, porque el pipeline compila con las reglas completas. Lo que
+    no hago es apagar una regla en el `.editorconfig` para que compile: eso
+    esconde el problema para todo el equipo.
 
 </details>
 
@@ -1022,19 +1287,32 @@ nombre de la carpeta, el comando no la encuentra:
 dotnet remove Hoteles.Api reference Hoteles.Migrations.SqlServer\Hoteles.Migrations.SqlServer.csproj
 ```
 
-### Prueba que las reglas funcionan
+### Prueba opcional: la referencia circular (no es parte del proyecto)
+
+Este paso es solo para probar y puedes saltártelo. Sirve para ver que la
+compilación no deja romper el orden de las capas.
 
 Intenta agregar a `Hoteles.Domain` una referencia a `Hoteles.Infrastructure`.
 Sería una referencia circular: Infrastructure ya depende de Domain a través de
 Application.
 
-- En Visual Studio, el cuadro de referencias la rechaza.
-- Por consola, `dotnet add Hoteles.Domain reference Hoteles.Infrastructure`
-  la acepta sin avisar, pero al compilar falla con
-  `error MSB4006: Existe una dependencia circular`. Quítala con
-  `dotnet remove Hoteles.Domain reference Hoteles.Infrastructure\Hoteles.Infrastructure.csproj`.
+- En Visual Studio, el cuadro de referencias la rechaza. No queda nada que
+  quitar.
+- Por consola (PowerShell, en `hoteles\backend`),
+  `dotnet add Hoteles.Domain reference Hoteles.Infrastructure` la acepta sin
+  avisar, pero al compilar falla con
+  `error MSB4006: Existe una dependencia circular`.
 
-En los dos casos la compilación protege la arquitectura.
+Si la agregaste por consola, este paso es obligatorio: quítala, o el proyecto
+no vuelve a compilar.
+
+```powershell
+dotnet remove Hoteles.Domain reference Hoteles.Infrastructure\Hoteles.Infrastructure.csproj
+dotnet build
+```
+
+En los dos casos la compilación protege la arquitectura. Fin de la prueba
+opcional.
 
 Listo cuando: compila y las referencias son las de la tabla.
 
@@ -1088,8 +1366,13 @@ ya no: Microsoft separó las dos cosas que hacía.
 Swashbuckle dejó de venir porque pasó años sin mantenimiento y se atrasó con
 las versiones de .NET. Volvió a publicar versiones, pero el documento ya lo
 genera Microsoft, así que no hace falta el paquete completo
-(`Swashbuckle.AspNetCore`). Si te piden Swagger en un trabajo o te sientes más
-cómodo con esa pantalla, basta con su interfaz, que lee el mismo documento:
+(`Swashbuckle.AspNetCore`).
+
+##### Opcional: agregar Swagger UI además de Scalar
+
+Puedes saltártelo: Scalar ya sirve para probar la API. Hazlo solo si te piden
+Swagger en un trabajo o te sientes más cómodo con esa pantalla. Basta con su
+interfaz, que lee el mismo documento. En PowerShell, desde `hoteles\backend`:
 
 ```powershell
 dotnet add Hoteles.Api package Swashbuckle.AspNetCore.SwaggerUI
@@ -1106,7 +1389,7 @@ app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "Hoteles"));
 Queda en `/swagger`. Puedes tener las dos pantallas a la vez: Scalar y
 Swagger muestran los mismos endpoints porque leen el mismo JSON. Las dos van
 solo en Development: en producción, la lista de endpoints le ahorra trabajo
-a un atacante.
+a un atacante. Fin de la parte opcional.
 
 En entrevistas preguntan "¿usas Swagger?". La respuesta precisa: "OpenAPI es
 la especificación; Swagger UI y Scalar son pantallas que la leen. Desde .NET 9
@@ -1201,11 +1484,40 @@ Listo cuando: compila y cada proyecto tiene solo sus paquetes.
 
 ## Fase 4. Las primeras entidades (Domain)
 
+> Pendiente: el diseño de `cuenta` e `id_cuenta` para clientes con varios
+> RUC (al final de la guía) cambiaría estas entidades. Decídelo antes de la
+> fase 7.
+
 Empresa y hotel son la base de todo: una empresa es dueña de uno o más hoteles
 y todo lo demás (habitaciones, reservas, almacén) cuelga de un hotel.
 
 Crea las carpetas con clic derecho en el proyecto, Agregar, Nueva carpeta. Los
 archivos con clic derecho en la carpeta, Agregar, Clase.
+
+La plantilla Clase de Visual Studio escribe el namespace con llaves y tres
+`using` que no hacen falta:
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Hoteles.Domain.Comun
+{
+    ...
+}
+```
+
+Con el `.editorconfig` de la fase 1 eso da el error IDE0161 "Convertir en
+namespace con ámbito de archivo": la regla `file_scoped:warning` lo marca
+como aviso y `TreatWarningsAsErrors` lo vuelve error. Es la regla haciendo su
+trabajo, no un fallo. Para corregirlo, reemplaza todo el contenido del
+archivo por el código de la guía. También puedes poner el cursor en el
+`namespace`, presionar `Ctrl+.` y elegir "Convertir en namespace con ámbito
+de archivo". Los `using` sobran porque `ImplicitUsings` (en
+`Directory.Build.props`) ya incluye `System` y `System.Collections.Generic`.
+Para corregir todos los archivos de una vez, ejecuta `dotnet format
+Hoteles.slnx` desde `hoteles\backend`.
 
 #### Hoteles.Domain/Comun/EntidadAuditable.cs
 
@@ -1222,8 +1534,140 @@ public abstract class EntidadAuditable
 ```
 
 `abstract`: no se puede crear una `EntidadAuditable` sola, solo heredar de
-ella. Los cuatro campos los llenará un interceptor de EF Core en una fase
-posterior, para no repetirlos en cada caso de uso.
+ella. Los cuatro campos los llena un interceptor de EF Core en la fase 10,
+para no repetirlos en cada caso de uso.
+
+#### Hoteles.Domain/Comun/ReglaException.cs
+
+```csharp
+namespace Hoteles.Domain.Comun;
+
+public sealed class ReglaException(string mensaje, string? campo = null) : Exception(mensaje)
+{
+    public string? Campo { get; } = campo;
+}
+```
+
+Es la excepción que lanza una entidad cuando no se cumple una regla del
+negocio: un RUC inválido, un nombre vacío. Por qué una propia y no
+`ArgumentException`:
+
+- `ArgumentException` también la lanza .NET cuando hay un error de
+  programación. Ese error debe dar 500 y quedar en el log, no un 400.
+- Con una excepción propia, la API la reconoce sin confundirse: en la fase 8,
+  `ManejadorReglas` la convierte en un 400 con el mensaje y el campo, y todo
+  lo demás sigue siendo 500.
+- `Campo` dice qué dato falló (`nombre`, `ruc`), así el frontend marca el
+  campo correcto en el formulario.
+
+#### Hoteles.Domain/Comun/Texto.cs
+
+Los textos que llegan de Excel, de un PDF o copiados de una página web traen
+caracteres que no se ven en pantalla:
+
+| En el código | Carácter | De dónde viene |
+|---|---|---|
+| `\n` (000A) | Salto de línea | Alt+Enter dentro de una celda de Excel. Sin "Ajustar texto" no se ve |
+| `\r\n` (000D 000A) | Salto de línea de Windows | Texto pegado desde Word o un correo |
+| `\t` (0009) | Tabulación | Copiar y pegar desde otra tabla o una web |
+| ` ` | Espacio duro | Pegar desde una web o un PDF: se ve como un espacio, pero no lo es |
+| `﻿` | BOM | Al inicio de un CSV guardado en UTF-8 |
+| `​` | Espacio de ancho cero | Copiar desde webs o chats: no ocupa lugar en pantalla |
+| `e` + `́` | Tilde separada | Algunos Mac y PDFs guardan "é" como dos caracteres |
+
+Con ellos, `"Hotel Centro"` y `"Hotel Centro"` son textos distintos: la
+búsqueda no encuentra, el índice único no ve el duplicado y el RUC con un
+`\n` al final no tiene 11 caracteres. `Trim()` no alcanza: quita los de los
+extremos, pero no los de en medio ni el espacio de ancho cero.
+
+```csharp
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
+
+namespace Hoteles.Domain.Comun;
+
+public static class Texto
+{
+    // Una sola línea: nombres, razón social, dirección
+    public static string Linea(string? valor)
+    {
+        if (valor is null)
+            return "";
+        var sb = new StringBuilder(valor.Length);
+        var hayEspacio = false;
+        foreach (var c in valor.Normalize(NormalizationForm.FormC))
+        {
+            if (char.IsWhiteSpace(c) || char.IsControl(c))
+            {
+                hayEspacio = true;
+                continue;
+            }
+            if (char.GetUnicodeCategory(c) == UnicodeCategory.Format)
+                continue;
+            if (hayEspacio && sb.Length > 0)
+                sb.Append(' ');
+            hayEspacio = false;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    // Códigos sin espacios: RUC, DNI, serie, correo
+    public static string Codigo(string? valor) => Linea(valor).Replace(" ", "", StringComparison.Ordinal);
+
+    // Una línea que no puede quedar vacía después de limpiarla
+    public static string Obligatorio(string? valor, [CallerArgumentExpression(nameof(valor))] string? campo = null)
+    {
+        var limpio = Linea(valor);
+        return limpio.Length > 0 ? limpio : throw new ReglaException("Es obligatorio.", campo);
+    }
+}
+```
+
+| Parte | Qué hace |
+|---|---|
+| `Normalize(NormalizationForm.FormC)` | Junta la "e" con su tilde suelta en un solo "é" |
+| `char.IsWhiteSpace(c) \|\| char.IsControl(c)` | Espacios de todo tipo, `\n`, `\r`, `\t` y otros de control |
+| `hayEspacio` | Varios seguidos quedan en un solo espacio; al inicio y al final desaparecen |
+| `UnicodeCategory.Format` | Los de formato que no se ven: `​`, `﻿` |
+| `[CallerArgumentExpression(nameof(valor))]` | El compilador escribe solo el nombre de lo que pasaste: `Texto.Obligatorio(nombre)` llena `campo` con `"nombre"` |
+
+Probado con .NET 11 y las reglas de la fase 1:
+
+| Entrada | Salida |
+|---|---|
+| `"Hotel Centro "` | `Hotel Centro` |
+| `"Hotel\nCentro"` (Alt+Enter) | `Hotel Centro` |
+| `"Hotel\r\n\tCentro"` | `Hotel Centro` |
+| `"﻿Hotel Centro"` | `Hotel Centro` |
+| `"Hotel​Centro"` | `HotelCentro` |
+| `"José Pérez"` | `José Pérez`, con 10 caracteres y no 12 |
+| `"  Hotel    Centro  "` | `Hotel Centro` |
+| `Texto.Codigo("2013131 2955\n")` | `20131312955` |
+| `Texto.Obligatorio("​")` | `ReglaException` "Es obligatorio.": `[Required]` lo deja pasar porque no es un espacio para .NET |
+
+Se usa en el constructor de cada entidad, no en el controller: así se limpia
+igual venga el dato de la API, de una importación de Excel o de un proceso
+de Hangfire. Primero se limpia y después se valida.
+
+Los campos de varias líneas (las observaciones de una reserva) no pasan por
+`Linea`, porque el salto es parte del contenido. Ahí basta cambiar `\r\n`
+por `\n` para guardar siempre lo mismo.
+
+Para ver qué tiene de verdad un texto sospechoso, imprime el código de cada
+carácter:
+
+```csharp
+string.Join(" ", valor.Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture)))
+// "Hotel Centro " da 0048 006F 0074 0065 006C 00A0 0043 ... 0020
+```
+
+Si donde ves un espacio aparece algo distinto de `0020`, ahí está el
+carácter oculto.
+
+Esto no es sanitizar por seguridad (eso se explica en la fase 8): es
+normalizar, para que los datos se puedan comparar y buscar.
 
 #### Hoteles.Domain/Empresas/Empresa.cs
 
@@ -1243,13 +1687,43 @@ public class Empresa : EntidadAuditable
 
     public Empresa(string ruc, string razonSocial)
     {
-        if (ruc.Length != 11 || !ruc.All(char.IsDigit))
-            throw new ArgumentException("El RUC debe tener 11 dígitos.", nameof(ruc));
-        Ruc = ruc;
-        RazonSocial = razonSocial.Trim();
+        Ruc = Texto.Codigo(ruc);
+        if (!RucValido(Ruc))
+            throw new ReglaException("El RUC no es válido.", nameof(ruc));
+        RazonSocial = Texto.Obligatorio(razonSocial);
+    }
+
+    public static bool RucValido(string? ruc)
+    {
+        if (ruc is null || ruc.Length != 11 || !ruc.All(char.IsAsciiDigit))
+            return false;
+        if (ruc[..2] is not ("10" or "15" or "17" or "20"))
+            return false;
+        int[] pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+        var suma = 0;
+        for (var i = 0; i < 10; i++)
+            suma += (ruc[i] - '0') * pesos[i];
+        return ruc[10] - '0' == (11 - suma % 11) % 10;
     }
 }
 ```
+
+Qué hace cada parte del RUC:
+
+| Código | Qué hace |
+|---|---|
+| `Ruc = Texto.Codigo(ruc)` | Primero limpia: quita espacios, saltos y caracteres ocultos. Después valida lo limpio |
+| `Texto.Obligatorio(razonSocial)` | Limpia la razón social y lanza `ReglaException` si queda vacía (o llegó `null`) |
+| `string?` | Avisa que puede llegar `null`; el método lo revisa primero |
+| `ruc.All(char.IsAsciiDigit)` | `All` (LINQ) revisa cada carácter. `IsAsciiDigit` solo acepta 0 al 9. `char.IsDigit` también acepta dígitos de otros alfabetos: `char.IsDigit('٣')`, el 3 árabe, da `true` |
+| `ruc[..2] is not ("10" or "15" or "17" or "20")` | Los dos primeros caracteres deben ser un prefijo de RUC: 10 persona natural, 20 persona jurídica, 15 y 17 casos especiales |
+| `ruc[i] - '0'` | Convierte el carácter en número: `'7' - '0'` da 7 |
+| `(11 - suma % 11) % 10` | El dígito verificador de SUNAT (módulo 11): si sale 10 es 0, si sale 11 es 1 |
+| `public static` | Se usa sin crear una empresa: `Empresa.RucValido("20131312955")` |
+| `nameof(ruc)` | El texto `"ruc"`; si renombras el parámetro, se actualiza solo |
+
+Probado con .NET 11: `20131312955` (el RUC de SUNAT) es válido; con el último
+dígito cambiado, con 10 dígitos, con prefijo 30 o con un dígito árabe, no.
 
 #### Hoteles.Domain/Empresas/Hotel.cs
 
@@ -1270,9 +1744,10 @@ public class Hotel : EntidadAuditable
 
     public Hotel(int idEmpresa, string nombre, string direccion)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idEmpresa);
         IdEmpresa = idEmpresa;
-        Nombre = nombre.Trim();
-        Direccion = direccion.Trim();
+        Nombre = Texto.Obligatorio(nombre);
+        Direccion = Texto.Obligatorio(direccion);
     }
 }
 ```
@@ -1284,10 +1759,24 @@ Por qué así:
   validan. Es encapsulamiento.
 - Constructor público con validación: es imposible crear una empresa con un
   RUC de 8 dígitos. La regla vive en un solo lugar.
+- En `Hotel`, `Texto.Obligatorio` limpia el nombre y la dirección y lanza
+  `ReglaException` si quedan vacíos: es un error de quien llenó el
+  formulario, y la API responderá 400. `ThrowIfNegativeOrZero` rechaza un
+  `idEmpresa` de 0 o negativo con `ArgumentOutOfRangeException`: la empresa
+  sale del token, así que un 0 es un error de programación y debe dar 500.
+  Que la empresa exista no se revisa aquí: necesita la base, va en
+  Application y la llave foránea lo asegura al final.
 - Constructor privado vacío: EF Core lo usa para crear el objeto al leer de la
-  base. EF Core puede usar constructores privados; tu código no.
+  base. EF Core puede usar constructores privados; tu código no. Solo lo
+  llevan las entidades con un constructor con parámetros: si escribes uno, C#
+  ya no crea el vacío por su cuenta. `EntidadAuditable` (abstracta), los DTO
+  y los controllers no lo necesitan.
 - `namespace Hoteles.Domain.Empresas;` con punto y coma: namespace de archivo,
   ahorra un nivel de sangría.
+- La carpeta y el namespace van en plural (`Empresas`) y la clase en singular
+  (`Empresa`). Si se llaman igual, en otro namespace de Domain `Empresa` se
+  lee como el namespace y no como la clase: `Empresa.RucValido(...)` da el
+  error CS0234 y tendrías que escribir `Empresa.Empresa`.
 - Sin atributos de EF Core (`[Key]`, `[MaxLength]`): Domain no conoce EF Core.
   La configuración de tablas va en Infrastructure (fase 5).
 
@@ -1309,6 +1798,60 @@ Listo cuando: compila.
    La clase abstracta puede tener código y estado (propiedades con valor) y
    solo se hereda de una. Una interfaz define un contrato y una clase puede
    implementar varias.
+5. ¿Las entidades de Domain son las tablas de la base de datos?
+   No. Son los conceptos del negocio con sus reglas (`Reserva`,
+   `Habitacion`, `Empresa`) y no saben que existe una tabla. Cómo se guardan
+   (nombre de tabla y columnas, largo máximo, índices, llaves foráneas) va
+   en Infrastructure, en las clases `IEntityTypeConfiguration` como
+   `EmpresaConfiguracion`. Por eso en Domain no hay `[Key]` ni `[MaxLength]`.
+   Además, no toda tabla tiene una entidad rica en Domain: `token_refresco`
+   o `hotel_resumen_dia` son detalles técnicos o de lectura, sin reglas del
+   negocio.
+6. ¿Qué es una invariante?
+   Una regla que la entidad cumple siempre, sin importar quién la cree, y
+   que se revisa sin consultar la base: el RUC tiene 11 dígitos, la salida
+   es posterior a la entrada. Se valida en el constructor y en los métodos
+   de la entidad, así que un objeto inválido ni siquiera llega a existir.
+7. ¿En qué capa va cada validación?
+   Depende de qué necesita para revisarse. Solo el formato del JSON (campo
+   obligatorio, rango): Api, con `[Required]` y `[Range]`, responde 400. No
+   necesita nada: Domain, la invariante (RUC de 11 dígitos). Necesita
+   consultar la base: Application (el RUC ya está registrado, la habitación
+   ya está reservada esas noches), responde 409 o 404. Y la base, con
+   llaves foráneas, índices únicos y `CHECK`, es la última defensa por si
+   el código se equivoca.
+8. ¿Por qué no validar en el repositorio, en Infrastructure, antes de
+   guardar?
+   Tres problemas. La regla solo se cumple si pasas por ese repositorio: una
+   importación masiva, un proceso de Hangfire o un caso de uso nuevo que
+   guarde por otro camino se la salta. Para probarla necesitas una base de
+   datos, mientras que en Domain basta un `new Empresa("123", "X")` en una
+   prueba unitaria de milisegundos. Y el error aparece tarde: el objeto
+   inválido ya circuló por todo el código antes de que alguien lo detenga
+   al guardar. La frase para cerrar: las reglas del negocio van en el
+   dominio; la infraestructura sabe cómo guardar, no qué es válido.
+9. ¿Por qué `char.IsAsciiDigit` y no `char.IsDigit`?
+   `IsDigit` acepta cualquier dígito Unicode, como el 3 árabe (`٣`), y un
+   RUC con ese carácter pasaría la validación. `IsAsciiDigit` (desde .NET 7)
+   solo acepta del 0 al 9. Es un caso de validar con lista blanca: aceptar
+   solo lo que conoces, no rechazar solo lo que esperas que esté mal.
+10. ¿Por qué una excepción propia (`ReglaException`) y no `ArgumentException`?
+    Para separar dos errores distintos. Una regla del negocio no cumplida
+    (nombre vacío, RUC inválido) es culpa de quien llenó el formulario y
+    debe dar 400. Un `ArgumentException` que lanza .NET por un error de
+    programación debe dar 500 y quedar en el log. Si las dos fueran
+    `ArgumentException`, la API no podría distinguirlas.
+11. ¿Por qué limpiar los textos en la entidad y no en el controller?
+    Porque el dato también entra por una importación de Excel o un proceso
+    de Hangfire, que no pasan por el controller. En el constructor de la
+    entidad se limpia siempre, venga de donde venga. Se limpia primero
+    (caracteres ocultos, espacios dobles, tildes separadas) y se valida
+    después.
+12. ¿Qué es la normalización Unicode (FormC)?
+    Un mismo texto puede guardarse con caracteres distintos: "é" como un
+    solo carácter o como "e" más una tilde suelta. Se ven iguales pero no
+    son iguales para `==` ni para un índice único. `Normalize(FormC)` los
+    junta en la forma compuesta, así dos "José" siempre coinciden.
 
 </details>
 
@@ -1761,7 +2304,12 @@ Si pones `UseAuthorization` antes de `UseAuthentication`, la autorización ve
 siempre un usuario anónimo y responde 401 aunque el token sea válido. Es un
 error clásico.
 
-### Ejercicio: tu propio middleware
+### Ejercicio opcional: tu propio middleware (se borra en la fase 9)
+
+Puedes saltártelo, pero conviene hacerlo: escribir un middleware es la mejor
+forma de entender el pipeline, y en entrevistas piden escribir uno. El código
+no se queda en el proyecto: en la fase 9 Serilog hace lo mismo y lo borras.
+Si te lo saltas, en la fase 9 no hay nada que borrar.
 
 Para entenderlo, escribe uno que mida cuánto tarda cada petición.
 
@@ -1818,8 +2366,12 @@ petición se nota. Las reglas de calidad de la fase 1 (CA1848) marcan como
 error la otra forma. Por eso la clase es `partial`: el generador escribe la
 otra mitad.
 
+##### Prueba opcional: un middleware que corta la petición (se borra al terminar)
+
 Para algo corto no hace falta una clase. Este corta la petición y responde él
-mismo, sin llamar a `next` (es solo para probar; bórralo después):
+mismo, sin llamar a `next`. Es solo para probar: ponlo en `Program.cs`, llama
+a `/api/mantenimiento` (responde 503) y bórralo. Si lo dejas, cualquier ruta
+que empiece así responderá 503 para siempre.
 
 ```csharp
 app.Use(async (context, next) =>
@@ -1834,8 +2386,9 @@ app.Use(async (context, next) =>
 });
 ```
 
-En la fase 9, `UseSerilogRequestLogging` de Serilog hace lo mismo que
-`MedirTiempoMiddleware` y más, y ahí borras el tuyo.
+Fin de las partes opcionales. En la fase 9, `UseSerilogRequestLogging` de
+Serilog hace lo mismo que `MedirTiempoMiddleware` y más, y ahí borras el tuyo
+si hiciste el ejercicio.
 
 ### Middleware o filtro
 
@@ -2242,8 +2795,9 @@ Tabla `token_refresco` (una fila por cada R creado):
 
 A1, A2 y A3 no aparecen en ninguna tabla. Las filas de R1 y R2 no se borran
 al usarse: se quedan con `usado_en` lleno, porque así la API reconoce un
-token viejo si alguien lo reutiliza. Un proceso de limpieza borra las
-sesiones vencidas hace más de unos días.
+token viejo si alguien lo reutiliza. Un proceso de limpieza borra los
+tokens de las sesiones vencidas hace más de 7 días; la sesión se guarda 12
+meses como historial de ingresos y salidas.
 
 Qué viaja en cada momento:
 
@@ -2307,12 +2861,16 @@ CREATE TABLE rol (
 
 CREATE TABLE usuario (
     id              integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    id_empresa      integer      NOT NULL REFERENCES empresa (id),
-    id_rol          integer      NOT NULL,
+    id_empresa      integer      REFERENCES empresa (id),  -- vacía solo en el superadministrador
+    id_rol          integer,                               -- vacía solo en el superadministrador
+    es_superadmin   boolean      NOT NULL DEFAULT false,
     correo          varchar(150) NOT NULL UNIQUE,
     hash_contrasena varchar(100) NOT NULL,   -- BCrypt, nunca la contraseña
     activo          boolean      NOT NULL DEFAULT true,
-    FOREIGN KEY (id_rol, id_empresa) REFERENCES rol (id, id_empresa)
+    FOREIGN KEY (id_rol, id_empresa) REFERENCES rol (id, id_empresa),
+    CONSTRAINT ck_usuario_superadmin CHECK (
+           (es_superadmin AND id_empresa IS NULL AND id_rol IS NULL)
+        OR (NOT es_superadmin AND id_empresa IS NOT NULL AND id_rol IS NOT NULL))
 );
 
 CREATE TABLE sesion (
@@ -2327,6 +2885,7 @@ CREATE TABLE sesion (
     CHECK (expira > fecha_inicio)
 );
 CREATE INDEX ix_sesion_id_usuario ON sesion (id_usuario);
+CREATE INDEX ix_sesion_fecha_inicio ON sesion (fecha_inicio);   -- KPI de sesiones por fecha
 
 CREATE TABLE token_refresco (
     id        bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2349,7 +2908,9 @@ Por qué cada decisión:
 | `revocada_en` en vez de borrar la fila | El logout y la reutilización cierran la sesión, pero la fila queda para auditar quién entró, desde qué IP y por qué se cerró |
 | `hash` es `char(64)` y `UNIQUE` | SHA-256 da 32 bytes, 64 caracteres en hexadecimal. El índice único hace que buscar el token al refrescar sea inmediato |
 | Índice único filtrado `WHERE usado_en IS NULL` | Una sesión no puede tener dos tokens vigentes. Si un error del código intenta crear el segundo, la base lo rechaza |
-| `ON DELETE CASCADE` solo en `token_refresco` | El proceso de limpieza borra la sesión vencida y sus tokens se van con ella. Usuario, rol y empresa no se borran en cascada: borrar un usuario no debe llevarse nada en silencio |
+| `ON DELETE CASCADE` solo en `token_refresco` | Cuando la limpieza borra una sesión vieja, sus tokens se van con ella. Usuario, rol y empresa no se borran en cascada: borrar un usuario no debe llevarse nada en silencio |
+| Tokens se borran a los 7 días, sesiones a los 12 meses | Los tokens son muchos (unos 48 por turno) y vencida la sesión ya no sirven ni para detectar reutilización. La sesión es una fila por login y es el historial de ingresos y salidas que mira el superadministrador |
+| `id_empresa` e `id_rol` aceptan vacío, con el `CHECK` | Solo el superadministrador las deja vacías. El `CHECK` obliga a que las dos estén llenas o las dos vacías según `es_superadmin` (ver "El superadministrador") |
 | Índices en `id_usuario` e `id_sesion` | PostgreSQL no crea índice en las llaves foráneas por sí solo. Sin ellos, "cerrar todas las sesiones de Ana" o la cascada recorren la tabla entera |
 | FK compuesta `(id_rol, id_empresa)` | La base rechaza un usuario con el rol de otra empresa, aunque el código se equivoque |
 | `timestamptz` | Guarda el instante exacto. El servidor en UTC y Ana en Lima ven la misma hora sin confusiones |
@@ -2378,8 +2939,11 @@ INSERT INTO token_refresco (id_sesion, hash, creado_en) VALUES (@sid, @hash_nuev
 -- Si ya estaba usado (reutilización) o en el logout: cerrar la sesión entera
 UPDATE sesion SET revocada_en = now(), motivo = 'reutilizacion' WHERE id = @sid;
 
--- Limpieza diaria (Hangfire): sesiones vencidas hace más de 7 días
-DELETE FROM sesion WHERE expira < now() - interval '7 days';
+-- Limpieza diaria (Hangfire): tokens de sesiones vencidas hace más de 7 días,
+-- y las sesiones mismas después de 12 meses (son el historial de ingresos)
+DELETE FROM token_refresco t USING sesion s
+WHERE s.id = t.id_sesion AND s.expira < now() - interval '7 days';
+DELETE FROM sesion WHERE expira < now() - interval '12 months';
 ```
 
 En C# no escribirás este SQL: lo hace EF Core con LINQ. El `UPDATE ...
@@ -2396,6 +2960,8 @@ Probado en PostgreSQL 18 con las filas de las 08:31:
 | Usuario de la empresa 2 con el rol de la empresa 1 | Error: viola la llave foránea compuesta |
 | Reutilización de R1 | La sesión queda con `revocada_en` y motivo `reutilizacion` |
 | Borrar la sesión vencida | Sus tres tokens se borran con ella |
+| Superadministrador sin empresa ni rol | Se guarda |
+| Superadministrador con empresa, o usuario normal sin rol | Error: viola `ck_usuario_superadmin` |
 
 En SQL Server cambian los tipos: `uniqueidentifier` en vez de `uuid`,
 `datetimeoffset` en vez de `timestamptz`, `bit` en vez de `boolean` e
@@ -2451,6 +3017,7 @@ a la base:
 | `emp` | `"1"` | Id de la empresa, para el filtro multiempresa de cada consulta |
 | `sid` (sesión) | `"b5ca795c-..."` | Id de la sesión: une el token de acceso con su sesión, para cerrarla o revisarla |
 | `jti` (id del token) | `"284f4693-..."` | Id único de este token, por si algún día hace falta una lista de tokens revocados |
+| `amb` (ámbito) | `"sistema"` | Solo en el token del superadministrador, que no lleva `rol` ni `emp`. Lo exige la política `Sistema` |
 
 Lo que no lleva, y por qué:
 
@@ -2673,6 +3240,285 @@ vencido.
 el middleware `UseAuthorization` leyendo los metadatos del endpoint. Por eso
 funciona igual en controllers, minimal APIs (`.RequireAuthorization()`) y hubs
 de SignalR.
+
+##### El superadministrador: supervisar todas las empresas
+
+Es la persona de sistemas del proveedor (tú) que vigila que todos los
+clientes funcionen bien. No es un administrador con más poder: es otro tipo
+de usuario, que mira desde fuera y no opera.
+
+| | Administrador de empresa | Superadministrador |
+|---|---|---|
+| Alcance | Su empresa y sus hoteles | Todas las empresas |
+| Qué hace | Todo en su empresa: reservas, ventas, almacén, roles | Solo mira KPI |
+| Cómo se autoriza | Permisos de su rol en `rol_permiso`, editables | Política fija `Sistema`, no se edita desde ninguna pantalla |
+| Qué datos ve | Todo el detalle de su empresa | Totales por empresa y hotel, y el detalle de las sesiones (quién entró, cuándo, desde qué IP, cómo salió) |
+| Cómo se crea | Desde la pantalla de usuarios | Sin endpoint: con un INSERT en el servidor |
+
+Las cuatro reglas, y por qué:
+
+1. Solo lectura. En `/api/sistema` solo hay GET. Si mañana hace falta una
+   acción (cerrar la sesión de una cuenta robada), se agrega como un endpoint
+   puntual, con su propia política, y queda en el log.
+2. No entra a los módulos de negocio. Su token no lleva `rol` ni `emp`, así
+   que `PermisoHandler` no encuentra permisos y responde 403 en reservas,
+   ventas o almacén. Es el principio de mínimo privilegio: si roban esta
+   cuenta, el ladrón ve totales, pero no puede vender, anular ni mover stock.
+3. Ve totales, no huéspedes. Ocupación e ingresos por hotel, nunca nombres,
+   DNI ni consumos de un huésped. La Ley 29733 pide tratar solo los datos que
+   cada función necesita, y para supervisar no hacen falta.
+4. No se crea por la API. Si existiera un endpoint para crearlo, un error en
+   sus permisos dejaría que un administrador se convierta en
+   superadministrador. Sin endpoint, hace falta acceso al servidor.
+
+###### En la base
+
+Es un usuario más, con `es_superadmin = true` y sin empresa ni rol (ver
+`ck_usuario_superadmin` en el script de tablas). Así reutiliza el login, la
+sesión y el token de refresco, y sus propios ingresos quedan registrados como
+los de cualquiera.
+
+Por qué no de otra forma:
+
+| Alternativa | Problema |
+|---|---|
+| Una tabla aparte `superadmin` | `sesion.id_usuario` apunta a `usuario`. Habría que duplicar login, sesiones y refresco |
+| Una "empresa del sistema" con un rol que tenga todos los permisos | Sus permisos serían editables desde la pantalla de roles, y el filtro por empresa le escondería las demás. Un error que le dé ese permiso a otro rol abriría todas las empresas |
+| Rol con nombre `superadmin` en cada empresa | Mezcla dos cosas distintas: un rol es de una empresa; el superadministrador no es de ninguna |
+
+Un detalle de la llave foránea compuesta `(id_rol, id_empresa)`: PostgreSQL
+y SQL Server no la revisan si alguna de sus columnas es NULL. Por eso el
+`CHECK`: o las dos están llenas (usuario normal, y entonces la FK sí se
+revisa) o las dos vacías (superadministrador).
+
+En EF Core, `Usuario.IdEmpresa` e `Usuario.IdRol` son `int?`, y el `CHECK` se
+declara en la configuración:
+
+```csharp
+builder.ToTable(t => t.HasCheckConstraint("ck_usuario_superadmin",
+    "(es_superadmin AND id_empresa IS NULL AND id_rol IS NULL) OR " +
+    "(NOT es_superadmin AND id_empresa IS NOT NULL AND id_rol IS NOT NULL)"));
+```
+
+Para crearlo, genera el hash de la contraseña con un archivo C# suelto
+(desde .NET 10, `dotnet run` ejecuta un `.cs` sin proyecto). Guárdalo fuera
+del repositorio, por ejemplo en `C:\temp\hash.cs`:
+
+```csharp
+#:package BCrypt.Net-Next@4.0.3
+
+Console.Write("Contraseña del superadmin: ");
+var clave = Console.ReadLine() ?? "";
+if (clave.Length < 16)
+{
+    Console.WriteLine("Usa al menos 16 caracteres.");
+    return 1;
+}
+Console.WriteLine(BCrypt.Net.BCrypt.HashPassword(clave, workFactor: 12));
+return 0;
+```
+
+```powershell
+cd C:\temp
+dotnet run hash.cs
+```
+
+Copia el hash (empieza con `$2a$12$`) y, conectado a la base del servidor:
+
+```sql
+INSERT INTO usuario (correo, hash_contrasena, es_superadmin, usuario_crea, fecha_crea)
+VALUES ('sistemas@tu-dominio.pe', '$2a$12$...', true, 1, now());
+```
+
+Cuando exista la entidad `Usuario`, este paso lo reemplaza el comando
+`crear-superadmin` de la fase 7 ("Datos iniciales"): hace lo mismo sin copiar
+hashes a mano.
+
+El `workFactor` debe ser el mismo que use `HasherContrasenas`. Es la cuenta
+más valiosa del sistema: contraseña larga, y en la parte de Seguridad, segundo
+factor (TOTP) obligatorio para ella.
+
+###### En el token y en la autorización
+
+En el login, si el usuario es superadministrador, `GeneradorTokens` pone el
+claim `amb = "sistema"` y no pone `rol` ni `emp`. Lo demás es igual
+(`sub`, `sid`, `jti`, 15 minutos, sesión de 12 horas).
+
+La política se registra junto a la `FallbackPolicy`:
+
+```csharp
+builder.Services.AddAuthorization(opciones =>
+{
+    opciones.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+    opciones.AddPolicy("Sistema", p => p.RequireClaim("amb", "sistema"));
+});
+```
+
+`PermisoPolicyProvider` arma al vuelo las políticas con punto
+(`reservas.crear`); para un nombre sin punto, como `Sistema`, debe devolver la
+política registrada aquí (lo hace llamando al proveedor por defecto).
+
+Las dos puertas quedan cerradas en los dos sentidos:
+
+| Quién | `/api/reservas` (`reservas.crear`) | `/api/sistema/...` (`Sistema`) |
+|---|---|---|
+| Administrador de empresa | 200, si su rol tiene el permiso | 403: su token no tiene `amb` |
+| Superadministrador | 403: su token no tiene `rol` | 200 |
+| Sin token | 401 | 401 |
+
+Y una tercera defensa: `UsuarioActual.IdEmpresa` lanza
+`UnauthorizedAccessException` si el token no trae `emp`. Si alguien olvida la
+política en un endpoint de negocio que solo tiene `[Authorize]`, el
+superadministrador recibe un error (que el manejador de errores convierte en
+403) en vez de datos de una empresa cualquiera.
+
+###### Los KPI que ve, por ahora
+
+De sesiones (ingresos y salidas de los usuarios), por empresa y rango de
+fechas:
+
+| KPI | Cómo se calcula con la tabla `sesion` | Para qué le sirve |
+|---|---|---|
+| Ingresos | Sesiones con `fecha_inicio` en el rango | Uso del sistema por cliente. Una empresa sin ingresos en días puede estar por irse |
+| Usuarios | Usuarios distintos que entraron | Si pagan por 10 usuarios y entran 25, o al revés |
+| Abiertas ahora | `revocada_en` vacía y `expira` futura | Quién está trabajando en este momento |
+| Salidas con logout | `motivo = 'logout'` | Personal que cierra sesión al terminar el turno |
+| Cerradas por vencer | `revocada_en` vacía y `expira` pasada | Personal que deja la sesión abierta en una PC compartida: hay que capacitar |
+| Alertas de reutilización | `motivo = 'reutilizacion'` | Posible robo de un token de refresco. Es lo primero que revisa sistemas |
+
+Y el detalle: la lista de sesiones de una empresa (correo, inicio, salida,
+motivo, IP, navegador), paginada, para investigar una alerta.
+
+De los otros módulos, cuando existan, por empresa y por hotel: ocupación de
+hoy, ingresos del día y del mes en S/, reservas web pagadas y pendientes de
+pago, y habitaciones en limpieza. Se leen de `hotel_resumen_dia`, la tabla de
+KPI que se actualiza en la misma transacción de cada operación (parte de
+KPI), no de las tablas de ventas o reservas.
+
+No lleva SignalR: el panel se carga al abrirlo y, si quieres, cada minuto.
+Con el índice en `sesion (fecha_inicio)` y los totales ya resumidos, son
+consultas de milisegundos.
+
+###### El caso de uso y el controller
+
+En Application, una carpeta `Sistema` con un archivo por consulta:
+
+#### Hoteles.Application/Sistema/ResumenSesiones.cs
+
+```csharp
+using Hoteles.Application.Comun;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Sistema;
+
+public sealed record ResumenSesionesEmpresa(
+    int IdEmpresa,
+    string Empresa,
+    int Ingresos,
+    int Usuarios,
+    int AbiertasAhora,
+    int SalidasLogout,
+    int CerradasPorVencer,
+    int AlertasReutilizacion);
+
+public sealed class ResumenSesiones(IAppDbContext db, TimeProvider reloj)
+{
+    public async Task<List<ResumenSesionesEmpresa>> EjecutarAsync(
+        DateTimeOffset desde, DateTimeOffset hasta, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow();
+
+        return await db.Sesiones
+            .IgnoreQueryFilters()                          // a propósito: mira todas las empresas
+            .AsNoTracking()
+            .Where(s => s.FechaInicio >= desde && s.FechaInicio < hasta
+                        && s.Usuario.IdEmpresa != null)    // las sesiones del superadmin no cuentan
+            .GroupBy(s => new { IdEmpresa = s.Usuario.IdEmpresa!.Value, s.Usuario.Empresa!.RazonSocial })
+            .OrderBy(g => g.Key.RazonSocial)
+            .Select(g => new ResumenSesionesEmpresa(
+                g.Key.IdEmpresa,
+                g.Key.RazonSocial,
+                g.Count(),
+                g.Select(s => s.IdUsuario).Distinct().Count(),
+                g.Count(s => s.RevocadaEn == null && s.Expira > ahora),
+                g.Count(s => s.Motivo == "logout"),
+                g.Count(s => s.RevocadaEn == null && s.Expira <= ahora),
+                g.Count(s => s.Motivo == "reutilizacion")))
+            .ToListAsync(ct);
+    }
+}
+```
+
+- `IgnoreQueryFilters()`: apaga el filtro global por empresa de esta
+  consulta. Es la única carpeta donde se permite. Una búsqueda de
+  `IgnoreQueryFilters` en el código debe devolver solo archivos de
+  `Application/Sistema`; si aparece en otro lado, es un hueco de seguridad.
+- `TimeProvider` en vez de `DateTimeOffset.UtcNow`: en las pruebas le pasas
+  un reloj fijo y los conteos de "abiertas ahora" no dependen de la hora en
+  que corras la prueba.
+- Todo se calcula en la base: EF Core lo traduce a un solo `SELECT ... GROUP
+  BY` con `count(*) FILTER (WHERE ...)`. No trae las sesiones a memoria.
+- "Abiertas ahora" cuenta solo las que empezaron en el rango. Como una sesión
+  dura 12 horas como máximo, con `hasta` = ahora y `desde` de hace 12 horas o
+  más, son todas las abiertas.
+- `OrderBy` va antes del `Select`. Probado con EF Core 11: ordenar después,
+  por una propiedad del record (`.OrderBy(r => r.Empresa)`), no se traduce y
+  responde 500 con `The LINQ expression ... could not be translated`. EF Core
+  traduce el constructor del record al final, pero no sabe leer sus
+  propiedades dentro de la consulta.
+
+#### Hoteles.Api/Controllers/SistemaController.cs
+
+```csharp
+using Hoteles.Application.Sistema;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Hoteles.Api.Controllers;
+
+[ApiController]
+[Route("api/sistema")]
+[Authorize(Policy = "Sistema")]
+public sealed class SistemaController(ResumenSesiones resumenSesiones) : ControllerBase
+{
+    [HttpGet("sesiones/resumen")]
+    public async Task<ActionResult<List<ResumenSesionesEmpresa>>> ResumenDeSesiones(
+        DateTimeOffset desde, DateTimeOffset hasta, CancellationToken ct)
+    {
+        if (hasta <= desde || hasta - desde > TimeSpan.FromDays(92))
+        {
+            return Problem("El rango debe ser de 1 segundo a 92 días.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        return await resumenSesiones.EjecutarAsync(desde, hasta, ct);
+    }
+}
+```
+
+- `[Authorize(Policy = "Sistema")]` en la clase: vale para todos los
+  endpoints del controller. Un endpoint nuevo aquí nace protegido.
+- El límite de 92 días evita que alguien pida diez años de sesiones y deje la
+  base ocupada. El detalle paginado sigue la misma regla.
+- Se registra en `Program.cs` con `builder.Services.AddScoped<ResumenSesiones>();`
+  y `builder.Services.AddSingleton(TimeProvider.System);`.
+
+Probado con .NET 11, EF Core 11 y PostgreSQL 18 (datos de dos empresas y una
+sesión del superadministrador):
+
+| Prueba | Resultado |
+|---|---|
+| Sin token | 401 |
+| Token de administrador de empresa (`rol`, `emp`) | 403 |
+| Token de superadministrador (`amb = sistema`) | 200, una fila por empresa con los mismos números que el SQL a mano; su propia sesión no cuenta |
+| `desde` mayor que `hasta` | 400 con ProblemDetails |
+| Compilar con las reglas de `Directory.Build.props` | 0 avisos |
+
+Queda para después, si hace falta: intentos de login fallidos (hoy no se
+guardan; se agregan con una tabla `intento_login` cuando sistemas los
+necesite) y que el superadministrador lea con un usuario de base de solo
+lectura.
 
 ### CORS
 
@@ -3069,12 +3915,40 @@ Listo cuando: compila.
     por petición; Transient, una nueva cada vez que alguien la pide. Por eso
     el `DbContext` es Scoped: cada petición trabaja con su propia instancia y
     no se mezcla con la de otro usuario.
+49. ¿Por qué el superadministrador no es un rol con todos los permisos?
+    Porque un rol pertenece a una empresa y sus permisos se editan desde la
+    pantalla: un error ahí abriría todas las empresas a quien no debe. El
+    superadministrador es otro tipo de usuario, sin empresa ni rol, con una
+    política fija (`Sistema`) que no se edita, y solo lectura.
+50. ¿Qué es el principio de mínimo privilegio y cómo se aplica aquí?
+    Cada cuenta tiene solo lo que su función necesita. El superadministrador
+    supervisa, así que ve totales y sesiones pero no puede vender, anular ni
+    ver datos de huéspedes. Si le roban la cuenta, el daño es limitado.
+51. Una llave foránea compuesta con una columna NULL, ¿se revisa?
+    No. Con la coincidencia por defecto (MATCH SIMPLE) de PostgreSQL y SQL
+    Server, si alguna columna es NULL la FK no se revisa. Por eso se agrega un
+    `CHECK` que obliga a que estén las dos llenas o las dos vacías.
+52. ¿Qué riesgo tiene `IgnoreQueryFilters()`?
+    Apaga el filtro global por empresa: la consulta ve datos de todas. Por
+    eso se usa solo en `Application/Sistema`, detrás de la política
+    `Sistema`, y se revisa que no aparezca en otra carpeta.
+53. ¿Por qué el superadministrador no se crea con un endpoint?
+    Porque cualquier error en la autorización de ese endpoint permitiría
+    escalar privilegios desde la web. Sin endpoint, crearlo exige acceso al
+    servidor y a la base, que ya está restringido.
 
 </details>
 
 ---
 
 ## Fase 7. La primera migración
+
+> Pendiente antes de esta fase: decidir el diseño de `cuenta` e `id_cuenta`
+> para clientes con varios RUC (sección "Varios RUC por cliente y series
+> compartidas", al final de la guía). No conviene dejarlo para después de la
+> fase 7: una vez creada la primera migración, cambiar `id_empresa` por
+> `id_cuenta` cuesta más, porque toca tablas, migraciones, el filtro global y
+> los claims del token.
 
 Una migración es una clase C# que describe un cambio en la base (crear la
 tabla `hotel`, agregar una columna). EF Core la genera comparando tus
@@ -3169,6 +4043,227 @@ aparecen `empresa`, `hotel` y `__EFMigrationsHistory`.
 4. ¿Se puede editar una migración ya aplicada en producción?
    No. Se crea una nueva que corrige. Editar la vieja deja bases distintas
    según cuándo se aplicó.
+
+</details>
+
+### Datos iniciales
+
+Al levantar el sistema por primera vez, la base necesita algunos datos para
+funcionar: tipos de documento, el usuario "sistema", un administrador. No
+todos se cargan igual. La pregunta que decide es: ¿el dato es el mismo en
+todas las instalaciones o depende de cada cliente?
+
+| Dato | Ejemplo | Cómo se carga | Por qué |
+|---|---|---|---|
+| Catálogo fijo, igual para todos | Tipo de documento (catálogo 06 de SUNAT: `6` RUC, `1` DNI, `4` Carné de extranjería), moneda, unidad de medida | `HasData` en la configuración: entra en la migración | Viaja con el código, es igual en los dos motores y llega a producción en el script idempotente. Ya está en GUIA_CATALOGOS (`CatalogosModelo`) |
+| Usuario 1 "sistema" | Quien figura en `usuario_crea` de las semillas y de los procesos de Hangfire | `HasData`, cuando llegue el módulo Seguridad, sin contraseña válida y con `activo = false` | Las semillas de los catálogos ya lo usan. Nadie puede iniciar sesión con él |
+| Superadministrador | El dueño del sistema | Comando `crear-superadmin` de la propia API, con la clave en una variable de entorno (abajo). Mientras no exista la entidad `Usuario`, el `INSERT` a mano de la fase 6 | Su contraseña no puede estar en el código ni en Git. Un `HasData` la dejaría en la migración |
+| Roles base de cada empresa | Administrador, Recepción, Limpieza, Almacén | El caso de uso que crea la empresa los crea en la misma transacción | Cada rol pertenece a una empresa (`rol.id_empresa`). Una semilla global no sabe a qué empresa ponerlos |
+| Primera empresa y su administrador en producción | El cliente que contrató | Un script de alta por cliente, o un caso de uso del panel cuando exista | Son datos del cliente: no van en el código |
+| Datos de prueba | Una empresa y dos hoteles para practicar | `DatosDemo` al arrancar, solo en Development | Nunca deben llegar a producción |
+
+Dos reglas que salen de la tabla:
+
+- `HasData` solo para lo que es igual en todas las instalaciones y no tiene
+  secretos. La fecha de la semilla va fija (`new DateTime(2027, 1, 1, 0, 0, 0,
+  DateTimeKind.Utc)`): con `DateTime.UtcNow`, cada `Add-Migration` vería un
+  cambio y generaría una migración nueva.
+- En `HasData` el `Id` se escribe a mano. Probé en PostgreSQL 18 y SQL Server
+  que, después de la semilla con ids 1 y 2, el siguiente registro creado por
+  la aplicación recibe el 3 sin chocar.
+
+#### Hoteles.Infrastructure/Datos/DatosDemo.cs
+
+```csharp
+using Hoteles.Domain.Empresas;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Hoteles.Infrastructure.Datos;
+
+public static class DatosDemo
+{
+    public static async Task CargarAsync(IServiceProvider servicios, CancellationToken ct = default)
+    {
+        await using var alcance = servicios.CreateAsyncScope();
+        var db = alcance.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (await db.Empresas.AnyAsync(ct))
+            return;
+
+        var empresa = new Empresa("20100000009", "Hoteles Demo S.A.C.");
+        db.Empresas.Add(empresa);
+        await db.SaveChangesAsync(ct);
+
+        db.Hoteles.AddRange(
+            new Hotel(empresa.Id, "Hotel Centro", "Av. Abancay 123, Lima"),
+            new Hotel(empresa.Id, "Hotel Miraflores", "Av. Larco 456, Miraflores"));
+        await db.SaveChangesAsync(ct);
+    }
+}
+```
+
+En `Program.cs`, después de `var app = builder.Build();`:
+
+```csharp
+if (app.Environment.IsDevelopment())
+    await DatosDemo.CargarAsync(app.Services);
+```
+
+Agrega `using Hoteles.Infrastructure.Datos;`.
+
+Por qué así:
+
+- `if (await db.Empresas.AnyAsync(ct)) return;` la hace idempotente: corre en
+  cada arranque, pero solo carga la primera vez. Probado: arrancar dos veces
+  deja 1 empresa y 2 hoteles, no 2 y 4.
+- `CreateAsyncScope()`: `AppDbContext` es Scoped (fase 6). Fuera de una
+  petición no hay alcance, así que se crea uno para esta carga.
+- Dos `SaveChangesAsync`: la empresa necesita su `Id` antes de crear los
+  hoteles.
+- `IsDevelopment()`: en producción no corre nunca.
+- No aplica migraciones. Primero corres `Update-Database` y después levantas
+  la API. Aplicar migraciones al arrancar (`Database.MigrateAsync()`) es
+  cómodo en tu PC, pero en producción las aplica el script idempotente (GUIA_DESPLIEGUE).
+- El RUC `20100000009` cumple el dígito verificador de `Empresa.RucValido`.
+  Es solo para tu base local.
+
+#### Comandos de la API, como en izitax y trel
+
+izitax y trel no usan un script SQL para los datos iniciales. Usan programas
+que el mismo proyecto ejecuta:
+
+| Proyecto | Cómo carga | Qué está bien | Qué no copiar |
+|---|---|---|---|
+| izitax | `scripts/seed.ts` (`bun db:seed`): usuario, organización y empresa de prueba con ids fijos y `onConflictDoNothing` | Idempotente y solo para desarrollo | La contraseña de prueba escrita en el código. Pasa solo porque es local |
+| izitax | `src/db/seed-admin.ts`: crea el administrador leyendo `ADMIN_EMAIL` y `ADMIN_PASSWORD` del entorno, y se corre a mano | La contraseña nunca está en el código. Es el patrón para producción | |
+| trel | `prisma/seed.ts` con `upsert`, que `docker-entrypoint.sh` ejecuta en cada arranque salvo `RUN_SEED=false` | Idempotente | La contraseña del administrador escrita en `seed.ts`, y que corra en producción en cada arranque con los errores ignorados (`\|\| echo ...`) |
+| trel | Migraciones `seed_missing_catalogs` con `INSERT ... ON CONFLICT DO NOTHING` | Los catálogos llegan a producción con la migración | Al principio estaban solo en `seed.ts`, que era de desarrollo, y faltaban en producción |
+
+Lo último de trel es justo lo que hace `HasData`: el catálogo viaja en la
+migración. El equivalente en .NET de `seed-admin.ts` es un comando de la
+misma API:
+
+```powershell
+dotnet run --project Hoteles.Api -- crear-superadmin
+```
+
+Cuando recibe ese argumento, la API crea el superadministrador y termina sin
+levantar el servidor web.
+
+#### Hoteles.Infrastructure/Datos/DatosIniciales.cs (cuando exista la entidad Usuario)
+
+```csharp
+using Hoteles.Domain.Seguridad;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Hoteles.Infrastructure.Datos;
+
+public static class DatosIniciales
+{
+    public static async Task<int> CrearSuperadminAsync(IServiceProvider servicios, string? correo, string? clave, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(correo) || clave is null || clave.Length < 16)
+        {
+            Console.Error.WriteLine("Faltan Inicial__Correo o Inicial__Clave (mínimo 16 caracteres).");
+            return 1;
+        }
+
+        await using var alcance = servicios.CreateAsyncScope();
+        var db = alcance.ServiceProvider.GetRequiredService<AppDbContext>();
+        correo = correo.Trim().ToLowerInvariant();
+        if (await db.Usuarios.AnyAsync(u => u.Correo == correo, ct))
+        {
+            Console.WriteLine($"El usuario {correo} ya existe. No se cambió nada.");
+            return 0;
+        }
+
+        var hash = BCrypt.Net.BCrypt.HashPassword(clave, workFactor: 12);
+        db.Usuarios.Add(Usuario.CrearSuperadmin(correo, hash));
+        await db.SaveChangesAsync(ct);
+        Console.WriteLine($"Superadministrador {correo} creado.");
+        return 0;
+    }
+}
+```
+
+En `Program.cs`, después de `var app = builder.Build();` y antes de
+`app.Run()`:
+
+```csharp
+if (args is ["crear-superadmin", ..])
+    return await DatosIniciales.CrearSuperadminAsync(app.Services, app.Configuration["Inicial:Correo"], app.Configuration["Inicial:Clave"]);
+```
+
+Si usas `return` con un número aquí, el final de `Program.cs` también debe
+devolver uno: cambia `app.Run();` por `await app.RunAsync(); return 0;`.
+
+Cómo se corre:
+
+```powershell
+# En tu PC (PowerShell)
+$env:Inicial__Correo = "sistemas@tu-dominio.pe"
+$env:Inicial__Clave  = "una clave de 16 o más caracteres"
+dotnet run --project Hoteles.Api -- crear-superadmin
+Remove-Item Env:Inicial__Clave
+```
+
+```bash
+# En el servidor con Docker: ENTRYPOINT ya es "dotnet Hoteles.Api.dll"
+docker compose run --rm -e Inicial__Correo=sistemas@tu-dominio.pe -e Inicial__Clave api crear-superadmin
+```
+
+En Docker, `-e Inicial__Clave` sin `=valor` toma la variable de tu sesión
+(`export Inicial__Clave=...` antes). Así la clave no queda en el historial
+de comandos.
+
+Por qué así:
+
+- La clave llega por variable de entorno, como `ADMIN_PASSWORD` en izitax.
+  Nunca está en el código, en Git ni en `appsettings.json`. El doble guion
+  bajo (`Inicial__Clave`) es como .NET lee `Inicial:Clave` desde el entorno.
+- Es idempotente: si el correo ya existe, no cambia nada. Correrlo dos veces
+  no crea dos usuarios ni cambia la clave.
+- Es la misma API, con su `AppDbContext`, sus reglas y su hasher. No es otro
+  proyecto que haya que mantener aparte.
+- No corre al arrancar. Lo corres tú una vez, como `seed-admin.ts`, no como
+  el `seed.ts` de trel en cada inicio.
+- Devuelve 1 si falta algo. Así un pipeline o un script se dan cuenta de que
+  falló.
+- El interceptor de auditoría (fase 10) guarda `usuario_crea = 1`
+  ("sistema"), porque no hay petición HTTP.
+
+Lo probé con .NET 11, EF Core 11, BCrypt.Net-Next y SQL Server Express:
+
+| Prueba | Resultado |
+|---|---|
+| Sin variables | "Faltan Inicial__Correo o Inicial__Clave", código de salida 1 |
+| Primera vez, con `Sistemas@Hotel.pe` | "Superadministrador sistemas@hotel.pe creado." |
+| Segunda vez | "El usuario sistemas@hotel.pe ya existe. No se cambió nada." |
+| En la base | `es_superadmin = true`, hash `$2a$12$...` y `BCrypt.Verify` con la clave da verdadero |
+
+Con el mismo patrón puedes agregar otros comandos cuando hagan falta, por
+ejemplo `alta-cliente` para crear una empresa con su administrador y sus
+roles base. Sigue la misma regla: los datos del cliente y las claves llegan
+por variables o por un archivo que no va a Git, nunca escritos en el código.
+
+EF Core 9 también trae `UseSeeding` y `UseAsyncSeeding` en las opciones del
+contexto. Corren con `Update-Database` y `Database.MigrateAsync()`, pero no
+con el script SQL idempotente que se usa en producción. Por eso aquí no se
+usan.
+
+<details><summary>Preguntas de entrevista</summary>
+
+1. ¿Cuándo usas `HasData` y cuándo un proceso que carga datos al arrancar?
+   `HasData` para datos fijos, iguales en todas las instalaciones y sin
+   secretos: quedan en la migración y llegan a producción con ella. Los
+   datos que dependen del cliente o del ambiente, o que llevan una
+   contraseña, van por un proceso aparte o un script.
+2. ¿Cómo evitas que la carga inicial duplique datos?
+   Haciéndola idempotente: revisa si ya existe antes de insertar.
+3. ¿Por qué no poner la contraseña del administrador en una semilla?
+   Quedaría en el código, en Git y en cada migración generada. Se crea con
+   un hash fuera del código.
 
 </details>
 
@@ -3419,6 +4514,287 @@ Tres decisiones de este sistema que te pueden preguntar:
   `status` y `traceId`. El frontend lee siempre la misma forma, y el
   `traceId` permite encontrar la petición en el log.
 
+### JSON, DTO y OWASP
+
+##### Serializar, validar y sanitizar
+
+Son tres cosas distintas que se suelen confundir:
+
+| Concepto | Qué hace | Ejemplo |
+|---|---|---|
+| Serializar | Convierte un objeto en texto (JSON) para enviarlo; deserializar es al revés | `new HotelDto(1, "Centro", ...)` sale como `{"id":1,"nombre":"Centro",...}` |
+| Validar | Revisa que el dato cumpla las reglas y lo rechaza si no | RUC inválido: 400 |
+| Sanitizar | Limpia el dato: quita lo peligroso y deja pasar el resto | `<b>Hola</b><script>robar()</script>` queda `<b>Hola</b>` |
+
+La serialización la hace `System.Text.Json` solo, en cada petición y
+respuesta. Toca la seguridad en qué campos salen, qué campos entran y en no
+dejar que el JSON elija qué clase crear.
+
+La sanitización no es la defensa principal que pide OWASP: limpiar es
+difícil de hacer bien, siempre hay una variante que el filtro no conoce
+(`<scr<script>ipt>` burla un `Replace("<script>", "")`). El orden es:
+
+1. Validar la entrada con lista blanca: aceptar solo lo esperado y rechazar
+   lo demás. Es lo que hace `Empresa.RucValido`: no limpia el RUC, lo
+   rechaza.
+2. Codificar la salida según dónde se usa. El dato se guarda tal cual y se
+   vuelve inofensivo al mostrarlo:
+
+   | Dónde termina el dato | Quién lo protege |
+   |---|---|
+   | SQL | EF Core manda todo como parámetro: `' OR 1=1 --` se guarda como texto |
+   | Pantalla | React escapa lo que pones en `{hotel.nombre}`: un `<script>` se ve como texto. No usar `dangerouslySetInnerHTML` con datos del usuario |
+   | Log | Serilog con plantillas: `{IdUsuario}` va como dato |
+   | Correo HTML | El motor de plantillas escapa cada valor (ver "Plantillas de correo", en Siguientes partes) |
+
+3. Sanitizar solo cuando hay que aceptar HTML (una plantilla de correo que
+   edita el admin), y con una librería probada como `HtmlSanitizer`, nunca
+   con expresiones regulares propias.
+
+##### Mayúsculas y minúsculas en el JSON
+
+ASP.NET Core ya lo resuelve; no hay que configurar nada:
+
+| Dirección | Por defecto | Ejemplo |
+|---|---|---|
+| Respuesta (C# a JSON) | camelCase | `RazonSocial` sale como `razonSocial` |
+| Petición (JSON a C#) | No distingue mayúsculas | `razonSocial`, `RazonSocial` o `RAZONSOCIAL` llenan `RazonSocial` |
+
+Se deja así: camelCase es la convención de JSON y de JavaScript, y React la
+usa natural (`hotel.razonSocial`). `[JsonPropertyName]` solo para un sistema
+externo que exija otro nombre, como una pasarela de pago.
+
+Un detalle que aparece al probar: dentro de un string JSON, un salto de línea
+va escrito como `\n` (barra y n). Si llega un Enter real sin escapar, el JSON
+es inválido y la API responde 400 antes de llegar a tu código.
+
+##### Lo que pide OWASP
+
+| Riesgo | Qué pasa | Cómo se evita |
+|---|---|---|
+| Exposición excesiva de datos (API3) | Devuelves `Usuario` y sale `hashContrasena` | DTO de salida con lo que la pantalla necesita, nunca la entidad |
+| Asignación masiva (API3) | El cliente manda `"idEmpresa": 2` o `"activo": true` y el servidor lo copia | DTO de entrada por operación, sin esos campos. La empresa sale del token |
+| Deserialización insegura (A08) | Newtonsoft con `TypeNameHandling` deja que el JSON elija la clase | `System.Text.Json`, que no lo permite |
+| Fuga de información (A05) | El error devuelve el stack trace o el SQL | ProblemDetails sin detalles internos; el detalle va al log |
+| Datos sin validar | Un nombre de 10 000 caracteres | `[Required]` y `[StringLength]` en el DTO, más las reglas de la entidad |
+
+##### Por qué no un envoltorio `ApiResponse`
+
+Es común ver todas las respuestas envueltas así:
+
+```json
+{ "success": false, "message": "No encontrado", "data": null }
+```
+
+Ese envoltorio repite lo que HTTP ya dice. Si se devuelve con 200 y
+`success: false`, el navegador, Serilog, el proxy y cualquier monitoreo lo
+cuentan como éxito. Y el frontend tiene que leer dos formas de error: la del
+envoltorio y la del 400 automático de `[ApiController]`. Aquí:
+
+| Caso | Respuesta |
+|---|---|
+| Éxito | El DTO directo, con 200, 201 o 204 |
+| Lista paginada | `Pagina<T>`, que sí agrega un dato: el total |
+| Error | ProblemDetails con 400, 404 o 409, la misma forma en toda la API |
+
+##### Resultado: el caso de uso dice si salió bien
+
+Un caso de uso tiene dos tipos de final: salió bien, con un dato, o no se
+pudo por una razón que el usuario debe leer ("ya existe"). Lanzar una
+excepción para eso es caro y esconde el flujo. Se devuelve un `Resultado`:
+
+#### Hoteles.Application/Comun/Resultado.cs
+
+```csharp
+namespace Hoteles.Application.Comun;
+
+public sealed record Resultado<T>(T? Valor, string? Error, string? Codigo, int Estado)
+{
+    public bool Exito => Error is null;
+}
+
+public static class Resultado
+{
+    public static Resultado<T> Ok<T>(T valor) => new(valor, null, null, 200);
+    public static Resultado<T> NoEncontrado<T>(string error) => new(default, error, "no_encontrado", 404);
+    public static Resultado<T> Conflicto<T>(string error, string codigo) => new(default, error, codigo, 409);
+}
+
+public sealed record Pagina<T>(IReadOnlyList<T> Items, int Total);
+```
+
+- Dos clases con el mismo nombre: `Resultado<T>` es el dato y `Resultado`
+  (sin `<T>`) tiene los métodos que lo crean. Si los métodos `static`
+  estuvieran dentro de `Resultado<T>`, la regla CA1000 ("no declarar
+  miembros estáticos en tipos genéricos") da error con las reglas de la
+  fase 1: habría que escribir `Resultado<HotelDto>.Ok(...)` en cada llamada.
+  Así basta `Resultado.Ok(dto)` y C# deduce el tipo.
+- `Error` es el mensaje para la persona, y se arma con los datos reales:
+  "La habitación 204 ya está reservada del 08/12 al 10/12."
+- `Codigo` es para el programa: el frontend decide qué hacer
+  (`habitacion_ocupada` abre el calendario) sin leer el texto, que puede
+  cambiar.
+- `Pagina<T>` se usará en los listados con muchos registros. Va en este
+  archivo por ahora; si crece, pasa al suyo.
+
+Los dos casos de error tienen su lugar:
+
+| Error | Ejemplo | Quién lo detecta | Cómo llega al cliente |
+|---|---|---|---|
+| Regla de la entidad | Nombre vacío, RUC inválido | La entidad, con `ReglaException` | 400, por `ManejadorReglas` |
+| Choca con lo que ya hay | El nombre ya existe | El caso de uso, consultando la base | 409, con `Resultado.Conflicto` |
+
+#### Hoteles.Application/Empresas/CrearHotel.cs
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Comun;
+using Hoteles.Domain.Empresas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Empresas;
+
+public sealed record CrearHotelPedido(
+    [Required, StringLength(150)] string Nombre,
+    [Required, StringLength(250)] string Direccion);
+
+public sealed record HotelDto(int Id, string Nombre, string Direccion);
+
+public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario)
+{
+    public async Task<Resultado<HotelDto>> Ejecutar(CrearHotelPedido pedido, CancellationToken ct)
+    {
+        var nombre = Texto.Linea(pedido.Nombre);
+        if (await db.Hoteles.AnyAsync(h => h.IdEmpresa == usuario.IdEmpresa && h.Nombre == nombre, ct))
+            return Resultado.Conflicto<HotelDto>($"Ya existe un hotel llamado {nombre}.", "hotel_duplicado");
+
+        var hotel = new Hotel(usuario.IdEmpresa, nombre, pedido.Direccion);
+        db.Hoteles.Add(hotel);
+        await db.SaveChangesAsync(ct);
+        return Resultado.Ok(new HotelDto(hotel.Id, hotel.Nombre, hotel.Direccion));
+    }
+}
+```
+
+- `CrearHotelPedido` no tiene `IdEmpresa`, `Id` ni `Activo`: aunque el
+  cliente los mande, no hay dónde ponerlos. La empresa sale del token, por
+  `IUsuarioActual`.
+- El duplicado se busca con el nombre ya limpio: `"  Hotel   Centro"` y
+  `"Hotel Centro"` encuentran al `"Hotel Centro"` que ya existe. El
+  índice único de la fase 5 es la última defensa si dos personas crean el
+  mismo hotel a la vez.
+- `[Required]` y `[StringLength]` son de `System.ComponentModel.DataAnnotations`,
+  que viene con .NET: Application no depende de ASP.NET Core para declararlos.
+
+#### Hoteles.Api/Middleware/ManejadorReglas.cs
+
+```csharp
+using Hoteles.Domain.Comun;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Hoteles.Api.Middleware;
+
+public sealed class ManejadorReglas(IProblemDetailsService problemas) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        if (exception is not ReglaException regla)
+            return false;
+
+        httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+        var detalle = new ProblemDetails { Title = regla.Message, Status = StatusCodes.Status400BadRequest };
+        if (regla.Campo is not null)
+            detalle.Extensions["errors"] = new Dictionary<string, string[]> { [regla.Campo] = [regla.Message] };
+        return await problemas.TryWriteAsync(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = detalle, Exception = exception });
+    }
+}
+```
+
+- `IExceptionHandler` (desde .NET 8): ASP.NET Core le pasa cada excepción
+  que nadie atrapó. Si devuelve `false`, la deja seguir y termina en 500.
+- `errors` con el campo tiene la misma forma que el 400 automático de
+  `[ApiController]`: el frontend marca el campo con un solo código.
+- Los nombres de los parámetros (`httpContext`, `exception`,
+  `cancellationToken`) son los de la interfaz: con otros, la regla CA1725
+  da error.
+
+`CrearHotel` pide `IUsuarioActual` para saber la empresa. Su implementación
+real (`UsuarioActual`, fase 6) lee el token, y el login con tokens llega
+recién en la parte de Seguridad. Mientras tanto, en desarrollo se usa un
+usuario fijo:
+
+#### Hoteles.Api/Seguridad/UsuarioDesarrollo.cs
+
+```csharp
+using Hoteles.Application.Comun;
+
+namespace Hoteles.Api.Seguridad;
+
+// Temporal: solo en Development y hasta la parte de Seguridad (login y JWT).
+public sealed class UsuarioDesarrollo : IUsuarioActual
+{
+    public int Id => 0;
+    public int IdRol => 0;
+    public int IdEmpresa => 1;
+}
+```
+
+- `IdEmpresa => 1` es la empresa que crea `DatosDemo` (fase 7). Cambia el
+  número para ver cómo el filtro por empresa de la fase 10 esconde los
+  hoteles de las otras.
+- Se registra solo en Development. En producción no existe: si alguien
+  publica antes de terminar Seguridad, la API falla en vez de dejar que
+  todos trabajen como la empresa 1.
+- Cuando llegue Seguridad, borras esta clase y registras `UsuarioActual`.
+
+En `Program.cs`:
+
+```csharp
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ManejadorReglas>();
+if (builder.Environment.IsDevelopment())
+    builder.Services.AddScoped<IUsuarioActual, UsuarioDesarrollo>();   // temporal, hasta Seguridad
+builder.Services.AddScoped<CrearHotel>();
+// ...
+var app = builder.Build();
+app.UseExceptionHandler();   // antes de lo demás, para atrapar todo lo que viene después
+```
+
+Y en `HotelesController`, junto a `Listar`:
+
+```csharp
+[HttpPost]
+public async Task<IActionResult> Crear(CrearHotelPedido pedido, CrearHotel crear, CancellationToken ct)
+{
+    var resultado = await crear.Ejecutar(pedido, ct);
+    return resultado.Exito
+        ? Created($"/api/hoteles/{resultado.Valor!.Id}", resultado.Valor)
+        : Problem(title: resultado.Error, statusCode: resultado.Estado,
+            extensions: new Dictionary<string, object?> { ["codigo"] = resultado.Codigo });
+}
+```
+
+`CrearHotel` llega como parámetro de la acción: ASP.NET Core lo saca del
+contenedor porque está registrado. Así el controller no tiene un constructor
+con un caso de uso por cada acción.
+
+Probado con .NET 11, las reglas de la fase 1 y un usuario fijo de la empresa
+1 (el endpoint real necesita el token del login, que llega en la parte de
+Seguridad):
+
+| Petición | Respuesta |
+|---|---|
+| `{"NOMBRE":"Hotel Norte","Direccion":"Av. Peru 1"}` | 201: las mayúsculas del JSON no importan |
+| `{"nombre":"  Hotel   Centro","direccion":"x"}` | 201, guardado como `Hotel Centro` |
+| Otro hotel con el mismo nombre | 409, `"title":"Ya existe un hotel llamado Hotel Centro."` y `"codigo":"hotel_duplicado"` |
+| `{"nombre":"Hotel Sur",...,"idEmpresa":99,"activo":false,"id":500}` | 201 con id 3 y la empresa del usuario: los campos de más se ignoran |
+| `{"nombre":"","direccion":"x"}` | 400 de `[ApiController]`: `"errors":{"Nombre":["The Nombre field is required."]}` |
+| Nombre con solo un espacio de ancho cero (`​`) | 400 de `ManejadorReglas`: `"title":"Es obligatorio."`, `"errors":{"nombre":["Es obligatorio."]}`. Sin el manejador era 500 |
+| Un Enter real dentro del string, sin escapar | 400: `'0x0A' is invalid within a JSON string` |
+| `GET /api/hoteles` | 200, en camelCase: `[{"id":1,"nombre":"Hotel Centro",...}]` |
+
 <details><summary>Preguntas de entrevista</summary>
 
 1. ¿Qué hace `[ApiController]`?
@@ -3480,6 +4856,41 @@ Tres decisiones de este sistema que te pueden preguntar:
     El formato estándar de errores HTTP (RFC 9457): JSON con `type`,
     `title`, `status`, `detail` y extensiones como `traceId` o `errors`.
     ASP.NET Core lo usa por defecto en controllers con `[ApiController]`.
+18. ¿Qué diferencia hay entre serializar, validar y sanitizar?
+    Serializar es convertir objetos a JSON y al revés. Validar es rechazar
+    lo que no cumple las reglas. Sanitizar es limpiar la entrada quitando lo
+    peligroso. La defensa principal no es sanitizar: valido con lista
+    blanca, parametrizo el SQL y codifico la salida según dónde se muestra.
+    Sanitizo solo si tengo que aceptar HTML, y con una librería probada.
+19. ¿Cómo maneja ASP.NET Core las mayúsculas en el JSON?
+    Responde en camelCase y al leer no distingue mayúsculas. Se deja así
+    por convención de JSON y JavaScript; `[JsonPropertyName]` solo para
+    sistemas externos.
+20. ¿Qué es la asignación masiva (mass assignment) y cómo la evitas?
+    Que el cliente mande campos que no debería cambiar (`idEmpresa`,
+    `activo`, `esAdmin`) y el servidor los copie a la entidad. Se evita con
+    un DTO de entrada por operación que solo tiene los campos permitidos, y
+    con los datos sensibles saliendo del token, no del body.
+21. ¿Por qué no envolver todas las respuestas en `{ success, message, data }`?
+    Porque HTTP ya dice el éxito con el código de estado y los errores
+    tienen un estándar, ProblemDetails. El envoltorio duplica eso, y si
+    responde 200 con `success: false`, el monitoreo y los proxys lo cuentan
+    como éxito.
+22. ¿Por qué un `Resultado<T>` y no lanzar excepciones para todo?
+    Porque "ya existe" o "no está disponible" son finales esperados del caso
+    de uso, no fallas. Con `Resultado<T>` el flujo se lee en la firma del
+    método y no cuesta lo que cuesta una excepción. Las excepciones quedan
+    para lo que no debería pasar (`ReglaException` en la entidad, errores de
+    programación).
+23. ¿Para qué sirve `IExceptionHandler`?
+    Para convertir en una respuesta HTTP las excepciones que nadie atrapó,
+    en un solo lugar. Aquí `ManejadorReglas` vuelve 400 las
+    `ReglaException` y deja pasar las demás, que terminan en 500.
+24. ¿Por qué la regla CA1000 pide no poner métodos `static` en un tipo genérico?
+    Porque para llamarlos hay que escribir el tipo completo
+    (`Resultado<HotelDto>.Ok(dto)`), ya que C# no deduce `T` en esa
+    posición. Con una clase no genérica aparte (`Resultado.Ok(dto)`), C# lo
+    deduce del argumento.
 
 </details>
 
@@ -3603,7 +5014,12 @@ Reemplaza `Program.cs` completo:
 ```csharp
 using System.Globalization;
 using System.Security.Claims;
+using Hoteles.Api.Middleware;
+using Hoteles.Api.Seguridad;
+using Hoteles.Application.Comun;
+using Hoteles.Application.Empresas;
 using Hoteles.Infrastructure;
+using Hoteles.Infrastructure.Datos;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -3628,9 +5044,15 @@ try
     builder.Services.AddInfrastructure(motor, cadena);
     builder.Services.AddControllers();
     builder.Services.AddOpenApi();
+    builder.Services.AddProblemDetails();                        // fase 8
+    builder.Services.AddExceptionHandler<ManejadorReglas>();     // fase 8
+    if (builder.Environment.IsDevelopment())
+        builder.Services.AddScoped<IUsuarioActual, UsuarioDesarrollo>();   // fase 8, temporal
+    builder.Services.AddScoped<CrearHotel>();                    // fase 8
 
     var app = builder.Build();
 
+    app.UseExceptionHandler();                                   // fase 8
     app.UseSerilogRequestLogging(opciones =>
         opciones.EnrichDiagnosticContext = (diagnostico, http) =>
             diagnostico.Set("IdUsuario", http.User.FindFirstValue("sub") ?? "anonimo"));
@@ -3639,13 +5061,14 @@ try
     {
         app.MapOpenApi();
         app.MapScalarApiReference();
+        await DatosDemo.CargarAsync(app.Services);               // fase 7
     }
 
     app.UseHttpsRedirection();
     app.UseAuthorization();
     app.MapControllers();
 
-    app.Run();
+    await app.RunAsync();
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {
@@ -3908,6 +5331,1245 @@ JSON del día y la petición sale en una sola línea con su duración.
 
 ---
 
+## Fase 10. Filtro por empresa, auditoría y errores de la base
+
+Esta fase agrega tres cosas que EF Core hace solo, sin que cada caso de uso
+las recuerde: filtrar por la empresa del usuario en cada consulta, llenar la
+auditoría en cada guardado y traducir los errores de la base.
+
+Hasta aquí, `usuario_crea`, `fecha_crea`, `usuario_edita` y `fecha_edita`
+(fase 4) quedan en cero porque nadie los llena. En esta fase los llena EF
+Core solo, en cada `SaveChangesAsync`. Además se guarda un historial de qué
+cambió, quién lo cambió y desde dónde, y los errores de la base (duplicado,
+registro en uso) llegan al cliente como 409 y no como 500.
+
+### Cómo lo hacía zenda y por qué aquí no
+
+En zenda cada método del repositorio llamaba a
+`_auditoriaWriter.ApplyAsync(db, _auditoriaProvider.Get())`. Eso guardaba el
+usuario en `sp_set_session_context` de SQL Server, y los triggers de la base
+lo leían para escribir la auditoría.
+
+| Problema en zenda | Qué pasa | Aquí |
+|---|---|---|
+| La llamada se repite en cada método de cada repositorio | Un método nuevo que la olvide guarda cambios sin auditar, y nadie se entera | Un interceptor la aplica en todo `SaveChangesAsync`. No hay forma de olvidarla |
+| `IAuditoriaContextWriter` está en Application y recibe `NPoco.Database` y `SqlConnection` | Application depende de detalles de infraestructura. Rompe la regla de las capas y la D de SOLID | Application solo define `IContextoAuditoria`. Todo lo de EF Core queda en Infrastructure |
+| `sp_set_session_context` y triggers | Solo existe en SQL Server | El interceptor funciona igual en PostgreSQL y SQL Server |
+| `catch (Exception ex) { _logger.RepoError(ex); }` y devolver una lista vacía o "Error general: {ex.Message}" | Si la base falla, la pantalla dice "no hay datos". El mensaje interno puede llegar al cliente | Sin `try/catch` en el acceso a datos. `UseExceptionHandler` (fase 8) responde 500 con ProblemDetails y Serilog (fase 9) registra el error completo |
+
+La idea de zenda de separar "quién es el usuario" (el proveedor) de "dónde
+se usa" (el escritor) es buena y se mantiene. Lo que cambia es dónde vive
+cada pieza.
+
+| Pieza | Capa y archivo | Equivale en zenda a |
+|---|---|---|
+| `IContextoAuditoria` y `DatosAuditoria` | `Application/Comun/IContextoAuditoria.cs` | `IAuditoriaContextProvider` |
+| `ContextoAuditoriaHttp` | `Api/Seguridad/ContextoAuditoriaHttp.cs` | `AuditoriaContextFromHttpContext`, el constructor para la API |
+| `ContextoAuditoriaSistema` | `Infrastructure/Jobs/ContextoAuditoriaSistema.cs` | El segundo constructor, "para JOBS" |
+| `AuditoriaInterceptor` | `Infrastructure/Datos/Interceptores/AuditoriaInterceptor.cs` | `ApplyAsync` más los triggers |
+| `AuditoriaCambio` | `Infrastructure/Datos/Auditoria/AuditoriaCambio.cs` | Las tablas de auditoría que llenaban los triggers |
+
+En zenda una sola clase tenía dos constructores, uno para la API y otro para
+los jobs. Aquí son dos clases, cada una con un solo motivo para cambiar (la S
+de SOLID), y cada programa registra la suya.
+
+### Paso 1. El filtro global por empresa
+
+Cada hotel, reserva o producto pertenece a una empresa. Si una consulta
+olvida `Where(x => x.IdEmpresa == ...)`, un usuario ve los datos de otra
+empresa (Broken Access Control, A01 de OWASP). En vez de confiar en que nadie
+lo olvide, el `DbContext` lo agrega solo a todas las consultas.
+
+#### Hoteles.Domain/Comun/IPerteneceAEmpresa.cs
+
+```csharp
+namespace Hoteles.Domain.Comun;
+
+public interface IPerteneceAEmpresa
+{
+    int IdEmpresa { get; }
+}
+```
+
+`Hotel` la implementa: `public class Hotel : EntidadAuditable, IPerteneceAEmpresa`.
+Ya tiene `IdEmpresa`, así que no cambia nada más. Cada entidad nueva con
+`IdEmpresa` (habitación, reserva, producto) hace lo mismo.
+
+#### Hoteles.Infrastructure/Datos/AppDbContext.cs
+
+```csharp
+using System.Reflection;
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Comun;
+using Hoteles.Domain.Empresas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Infrastructure.Datos;
+
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IUsuarioActual usuario) : DbContext(options), IAppDbContext
+{
+    public DbSet<Empresa> Empresas => Set<Empresa>();
+    public DbSet<Hotel> Hoteles => Set<Hotel>();
+
+    private int IdEmpresaActual => usuario.IdEmpresa;
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        if (Database.IsNpgsql())
+            configurationBuilder.Properties<string>().UseCollation("sin_mayusculas");
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        if (Database.IsNpgsql())
+            modelBuilder.HasCollation("sin_mayusculas", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
+
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        var filtrar = typeof(AppDbContext).GetMethod(nameof(FiltrarPorEmpresa), BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (var tipo in modelBuilder.Model.GetEntityTypes().Where(t => typeof(IPerteneceAEmpresa).IsAssignableFrom(t.ClrType)))
+            filtrar.MakeGenericMethod(tipo.ClrType).Invoke(this, [modelBuilder]);
+    }
+
+    private void FiltrarPorEmpresa<T>(ModelBuilder modelBuilder) where T : class, IPerteneceAEmpresa
+        => modelBuilder.Entity<T>().HasQueryFilter(x => x.IdEmpresa == IdEmpresaActual);
+}
+```
+
+Qué hace cada parte:
+
+| Código | Qué hace |
+|---|---|
+| `IUsuarioActual usuario` en el constructor | El contexto sabe de qué empresa es el usuario de la petición (claim `emp`, fase 6) |
+| `IdEmpresaActual` | EF Core lo lee cada vez que ejecuta una consulta, no una sola vez. Cada petición filtra por su propia empresa |
+| `GetEntityTypes().Where(...)` | Busca todas las entidades que implementan `IPerteneceAEmpresa`. Una entidad nueva queda filtrada sin tocar este archivo |
+| `MakeGenericMethod(...).Invoke(...)` | `HasQueryFilter` necesita el tipo concreto (`Hotel`). Como el bucle lo conoce recién al ejecutar, llama al método genérico con reflexión |
+| `HasQueryFilter(x => x.IdEmpresa == IdEmpresaActual)` | El filtro que EF Core agrega al WHERE de toda consulta sobre esa entidad, incluidos `Include`, `Count` y `ExecuteUpdate` |
+
+El orden importa: `ApplyConfigurationsFromAssembly` va antes del bucle, para
+que las entidades ya estén en el modelo.
+
+##### Mayúsculas iguales en los dos motores
+
+`ConfigureConventions` y `HasCollation` corrigen una diferencia entre
+motores que apareció al probar la API completa. SQL Server compara texto sin
+distinguir mayúsculas (`'Hotel Sur' = 'hotel sur'` es verdadero) y PostgreSQL
+sí las distingue. Sin estas líneas, en PostgreSQL se podían crear "Hotel Sur"
+y "hotel sur" en la misma empresa: la revisión de `CrearHotel` y el índice
+único las veían como distintas. En SQL Server, el segundo daba 409.
+
+| Código | Qué hace |
+|---|---|
+| `HasCollation("sin_mayusculas", locale: "und-u-ks-level2", provider: "icu", deterministic: false)` | Crea en PostgreSQL una collation ICU que compara sin distinguir mayúsculas. `ks-level2` sí distingue tildes, igual que la collation por defecto de SQL Server (`CI_AS`) |
+| `Properties<string>().UseCollation(...)` | La aplica a todas las columnas de texto del modelo |
+| `if (Database.IsNpgsql())` | Solo en PostgreSQL. SQL Server ya se comporta así. La migración de cada motor sale con lo suyo |
+
+Probado con la API completa en PostgreSQL 18 y SQL Server Express:
+
+| Petición | PostgreSQL sin collation | Con collation, en los dos motores |
+|---|---|---|
+| Crear "Hotel Sur" y después "hotel sur" | 201 las dos | La segunda da 409, `hotel_duplicado` |
+| `INSERT` directo de "HOTEL CENTRO" si ya existe "Hotel Centro" | Entra | El índice único lo rechaza |
+| `Where(h => h.Nombre == "HOTEL SUR")` | No encuentra nada | Encuentra "Hotel Sur" |
+| `StartsWith("hotel")` y `Contains("hotel")` | Sin resultados | Los tres hoteles |
+
+Una collation no determinística no permite `LIKE` en PostgreSQL 17 o
+anterior. Desde PostgreSQL 18 sí, y la prueba confirmó que `StartsWith` y
+`Contains` funcionan.
+
+Probado con PostgreSQL 18 (3 hoteles, 2 de la empresa 1 y 1 de la empresa 2):
+
+| Prueba | Resultado |
+|---|---|
+| Listar como empresa 1 | Solo "Uno A" y "Uno B" |
+| Buscar el hotel 3 (de la empresa 2) como empresa 1 | No lo encuentra: la API responde 404, no 403 (fase 8) |
+| SQL generado | `WHERE h.id_empresa = @ef_filter__IdEmpresaActual AND h.id > 0` |
+| Listar como empresa 2 | Solo "Dos A" |
+| `IgnoreQueryFilters()` | Los 3: por eso se usa solo en el panel del superadministrador (fase 6) |
+| Token sin claim `emp` | La consulta falla con "El token no trae el claim emp." en vez de mostrar todo |
+
+El último caso es a propósito: si falta la empresa, es mejor fallar que
+devolver datos de todas. Un proceso de Hangfire, que no tiene token, usará
+`IgnoreQueryFilters()` y filtrará a mano, o su propia implementación de
+`IUsuarioActual`.
+
+La tabla `empresa` no implementa la interfaz (su clave es `Id`, no
+`IdEmpresa`). Cuando un caso de uso lea la empresa del usuario, filtra con
+`usuario.IdEmpresa` a mano.
+
+### Paso 2. Qué necesita saber Application
+
+#### Hoteles.Application/Comun/IContextoAuditoria.cs
+
+```csharp
+namespace Hoteles.Application.Comun;
+
+public sealed record DatosAuditoria(int IdUsuario, string? Ip, string? Navegador, string? TraceId);
+
+public interface IContextoAuditoria
+{
+    DatosAuditoria Actual();
+}
+```
+
+`TraceId` es el id de la petición que Serilog ya escribe en cada log (fase
+9). Con ese dato, desde una fila del historial llegas a todos los logs de la
+petición que hizo el cambio.
+
+### Paso 3. De dónde salen los datos
+
+#### Hoteles.Api/Seguridad/ContextoAuditoriaHttp.cs
+
+```csharp
+using System.Diagnostics;
+using System.Globalization;
+using Hoteles.Application.Comun;
+
+namespace Hoteles.Api.Seguridad;
+
+public sealed class ContextoAuditoriaHttp(IHttpContextAccessor accesor) : IContextoAuditoria
+{
+    private static readonly DatosAuditoria Sistema = new(1, null, "sistema", null);
+
+    public DatosAuditoria Actual()
+    {
+        var http = accesor.HttpContext;
+        if (http is null)
+            return Sistema;
+
+        var sub = http.User.FindFirst("sub")?.Value;
+        return new DatosAuditoria(
+            sub is null ? 0 : int.Parse(sub, CultureInfo.InvariantCulture),
+            http.Connection.RemoteIpAddress?.ToString(),
+            http.Request.Headers.UserAgent.ToString(),
+            Activity.Current?.TraceId.ToString());
+    }
+}
+```
+
+- Sin petición HTTP (un comando de consola como `crear-superadmin`, fase 7,
+  o un proceso en segundo plano dentro de la API), guarda como el usuario 1,
+  "sistema".
+
+- No usa `IUsuarioActual` porque ese lanza una excepción si no hay usuario.
+  Una petición anónima que guarda algo (el registro de una reserva web, por
+  ejemplo) queda con usuario 0 en vez de fallar.
+- La IP es la del proxy si la API está detrás de Caddy o IIS. Para que sea la
+  del cliente, en producción ya activas los encabezados reenviados
+  (`ASPNETCORE_FORWARDEDHEADERS_ENABLED`, GUIA_DESPLIEGUE).
+
+#### Hoteles.Infrastructure/Jobs/ContextoAuditoriaSistema.cs
+
+```csharp
+using Hoteles.Application.Comun;
+
+namespace Hoteles.Infrastructure.Jobs;
+
+public sealed class ContextoAuditoriaSistema : IContextoAuditoria
+{
+    private static readonly DatosAuditoria Sistema = new(1, null, "sistema", null);
+    public DatosAuditoria Actual() => Sistema;
+}
+```
+
+Los procesos de Hangfire no tienen petición ni token. Guardan con el usuario
+1, "sistema", el mismo que usan los catálogos globales. Esta clase se usa
+cuando llegue Hangfire; hoy solo la creas.
+
+### Paso 4. La tabla del historial
+
+#### Hoteles.Infrastructure/Datos/Auditoria/AuditoriaCambio.cs
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Hoteles.Infrastructure.Datos.Auditoria;
+
+public sealed class AuditoriaCambio
+{
+    public long Id { get; set; }
+    public string Entidad { get; set; } = "";
+    public string Clave { get; set; } = "";
+    public string Accion { get; set; } = "";
+    public string Cambios { get; set; } = "";
+    public int IdUsuario { get; set; }
+    public string? Ip { get; set; }
+    public string? TraceId { get; set; }
+    public DateTime Fecha { get; set; }
+}
+
+public sealed class AuditoriaCambioConfiguracion : IEntityTypeConfiguration<AuditoriaCambio>
+{
+    public void Configure(EntityTypeBuilder<AuditoriaCambio> builder)
+    {
+        builder.ToTable("auditoria_cambio");
+        builder.Property(x => x.Entidad).HasMaxLength(100);
+        builder.Property(x => x.Clave).HasMaxLength(100);
+        builder.Property(x => x.Accion).HasMaxLength(10);
+        builder.Property(x => x.Ip).HasMaxLength(45);
+        builder.Property(x => x.TraceId).HasMaxLength(32);
+        builder.HasIndex(x => new { x.Entidad, x.Clave });
+    }
+}
+```
+
+- Va en Infrastructure y no en Domain: no tiene reglas del negocio, es un
+  registro técnico de la base.
+- No hereda de `EntidadAuditable`: auditar la auditoría sería un bucle.
+- `Cambios` guarda un JSON con `{ campo: { antes, despues } }`. Una tabla con
+  una fila por campo también vale, pero el JSON se lee entero en una pantalla
+  de historial con una sola consulta.
+- `Ip` mide 45 porque es el largo máximo de una IPv6 escrita como texto.
+- El índice `(entidad, clave)` es para la consulta "historial de este
+  hotel".
+- `ApplyConfigurationsFromAssembly` (fase 5) la toma sola. No hace falta un
+  `DbSet` en `IAppDbContext`, porque Application no la usa; el interceptor la
+  escribe con `db.Set<AuditoriaCambio>()`.
+
+### Paso 5. El interceptor
+
+#### Hoteles.Infrastructure/Datos/Interceptores/AuditoriaInterceptor.cs
+
+```csharp
+using System.Text.Json;
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Comun;
+using Hoteles.Infrastructure.Datos.Auditoria;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace Hoteles.Infrastructure.Datos.Interceptores;
+
+public sealed class AuditoriaInterceptor(IContextoAuditoria contexto, TimeProvider reloj) : SaveChangesInterceptor
+{
+    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+    {
+        Aplicar(eventData.Context);
+        return base.SavingChanges(eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Aplicar(eventData.Context);
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    private void Aplicar(DbContext? db)
+    {
+        if (db is null)
+            return;
+
+        var datos = contexto.Actual();
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var historial = new List<AuditoriaCambio>();
+
+        foreach (var e in db.ChangeTracker.Entries<EntidadAuditable>())
+        {
+            switch (e.State)
+            {
+                case EntityState.Added:
+                    e.Entity.UsuarioCrea = datos.IdUsuario;
+                    e.Entity.FechaCrea = ahora;
+                    break;
+                case EntityState.Modified:
+                    e.Entity.UsuarioEdita = datos.IdUsuario;
+                    e.Entity.FechaEdita = ahora;
+                    e.Property(x => x.UsuarioCrea).IsModified = false;
+                    e.Property(x => x.FechaCrea).IsModified = false;
+                    historial.Add(Cambio(e, "editar", datos, ahora));
+                    break;
+                case EntityState.Deleted:
+                    historial.Add(Cambio(e, "eliminar", datos, ahora));
+                    break;
+            }
+        }
+
+        db.Set<AuditoriaCambio>().AddRange(historial);
+    }
+
+    private static AuditoriaCambio Cambio(EntityEntry e, string accion, DatosAuditoria datos, DateTime ahora)
+    {
+        var propiedades = e.Properties
+            .Where(p => accion == "eliminar" || (p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)))
+            .Where(p => p.Metadata.Name is not (nameof(EntidadAuditable.UsuarioEdita) or nameof(EntidadAuditable.FechaEdita)))
+            .ToDictionary(p => p.Metadata.Name, p => new { antes = p.OriginalValue, despues = accion == "eliminar" ? null : p.CurrentValue });
+
+        return new AuditoriaCambio
+        {
+            Entidad = e.Metadata.ClrType.Name,
+            Clave = string.Join(",", e.Properties.Where(p => p.Metadata.IsPrimaryKey()).Select(p => p.CurrentValue)),
+            Accion = accion,
+            Cambios = JsonSerializer.Serialize(propiedades),
+            IdUsuario = datos.IdUsuario,
+            Ip = datos.Ip,
+            TraceId = datos.TraceId,
+            Fecha = ahora,
+        };
+    }
+}
+```
+
+Qué hace cada parte:
+
+| Código | Qué hace |
+|---|---|
+| `SaveChangesInterceptor` | EF Core lo llama justo antes de armar los INSERT, UPDATE y DELETE de `SaveChanges` |
+| `SavingChanges` y `SavingChangesAsync` | Las dos versiones. Si solo sobrescribes la async, un `SaveChanges()` sin `Async` se salta la auditoría |
+| `Entries<EntidadAuditable>()` | Todas las entidades que heredan de `EntidadAuditable` y que el contexto está siguiendo. Una entidad nueva queda auditada solo por heredar |
+| `IsModified = false` en `UsuarioCrea` y `FechaCrea` | Aunque un caso de uso las cambie por error, el UPDATE no las incluye. Quién creó el registro no se puede reescribir |
+| `!Equals(p.OriginalValue, p.CurrentValue)` | Solo entran al historial los campos que de verdad cambiaron |
+| Sin historial en `Added` | `usuario_crea` y `fecha_crea` ya dicen quién y cuándo. Además, antes de guardar la clave todavía no existe |
+| `reloj.GetUtcNow().UtcDateTime` | Siempre UTC. PostgreSQL rechaza un `DateTime` local en `timestamptz` |
+| `db.Set<AuditoriaCambio>().AddRange(historial)` | El historial entra en el mismo `SaveChanges`, en la misma transacción. Si el guardado falla, el historial tampoco queda |
+
+`EntidadAuditable` tiene `set` público (fase 4) justamente para que el
+interceptor pueda llenarla desde Infrastructure. El constructor y los métodos
+de cada entidad nunca tocan esos campos.
+
+### Paso 6. Los errores de la base como 409
+
+Dos peticiones al mismo tiempo pueden pasar la revisión de "el nombre ya
+existe" de `CrearHotel` (fase 8), y solo el índice único las frena. Sin nada
+más, eso llega como `DbUpdateException` y termina en 500. El paquete
+`EntityFrameworkCore.Exceptions` convierte el error de cada motor en una
+excepción con nombre.
+
+Instala en `Hoteles.Infrastructure` (la versión 11.0.0 sirve para EF Core
+11):
+
+```powershell
+dotnet add Hoteles.Infrastructure package EntityFrameworkCore.Exceptions.PostgreSQL
+dotnet add Hoteles.Infrastructure package EntityFrameworkCore.Exceptions.SqlServer
+```
+
+#### Hoteles.Api/Middleware/ManejadorBaseDatos.cs
+
+```csharp
+using EntityFramework.Exceptions.Common;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Hoteles.Api.Middleware;
+
+public sealed class ManejadorBaseDatos(IProblemDetailsService problemas) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        var titulo = exception switch
+        {
+            UniqueConstraintException => "Ya existe un registro con esos datos.",
+            ReferenceConstraintException => "El registro está en uso o hace referencia a uno que no existe.",
+            _ => null,
+        };
+        if (titulo is null)
+            return false;
+
+        httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+        return await problemas.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = new ProblemDetails { Status = StatusCodes.Status409Conflict, Title = titulo },
+            Exception = exception,
+        });
+    }
+}
+```
+
+- El mensaje es general a propósito: el nombre del índice o de la tabla no
+  sale al cliente. El detalle completo sí queda en el log.
+- `ReferenceConstraintException` es, por ejemplo, borrar una empresa que
+  tiene hoteles (`OnDelete(Restrict)`, fase 5).
+- La revisión previa de `CrearHotel` se queda: da un mensaje claro en el caso
+  normal. El 409 de aquí cubre la carrera entre dos peticiones.
+
+### Paso 7. Registrar todo
+
+En `DependencyInjection.cs` (fase 6), `AddDbContext` pasa a recibir también
+el proveedor de servicios (`sp`) para pedir el interceptor, y cada motor
+activa su traductor de errores:
+
+```csharp
+services.AddScoped<AuditoriaInterceptor>();
+services.AddDbContext<AppDbContext>((sp, opciones) =>
+{
+    switch (motor)
+    {
+        case "PostgreSql":
+            opciones.UseNpgsql(cadena, x => x.MigrationsAssembly("Hoteles.Migrations.PostgreSql"));
+            EntityFramework.Exceptions.PostgreSQL.ExceptionProcessorExtensions.UseExceptionProcessor(opciones);
+            break;
+        case "SqlServer":
+            opciones.UseSqlServer(cadena, x => x.MigrationsAssembly("Hoteles.Migrations.SqlServer"));
+            EntityFramework.Exceptions.SqlServer.ExceptionProcessorExtensions.UseExceptionProcessor(opciones);
+            break;
+        default:
+            throw new InvalidOperationException($"Motor de base de datos no soportado: {motor}");
+    }
+    opciones.UseSnakeCaseNamingConvention();
+    opciones.AddInterceptors(sp.GetRequiredService<AuditoriaInterceptor>());
+});
+```
+
+Agrega `using Hoteles.Infrastructure.Datos.Interceptores;`.
+
+- `AddScoped<AuditoriaInterceptor>()`: el interceptor pide
+  `IContextoAuditoria`, que es de cada petición. Por eso es Scoped y se pide
+  dentro de `AddDbContext`, que también es Scoped.
+- `UseExceptionProcessor` se llama con el nombre completo de la clase. Los dos
+  paquetes tienen un método con el mismo nombre; con los dos `using` a la
+  vez, la llamada sería ambigua.
+
+En `Program.cs`:
+
+```csharp
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IContextoAuditoria, ContextoAuditoriaHttp>();
+builder.Services.AddExceptionHandler<ManejadorReglas>();
+builder.Services.AddExceptionHandler<ManejadorBaseDatos>();
+```
+
+`AddHttpContextAccessor()` ya está desde la fase 6. Si ya registraste
+`TimeProvider`, no lo repitas.
+
+### Paso 8. La migración
+
+En la Consola del Administrador de paquetes, una vez por motor, como en la
+fase 7:
+
+```powershell
+Add-Migration Auditoria -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.Api
+Add-Migration Auditoria -Project Hoteles.Migrations.SqlServer -StartupProject Hoteles.Api -Args "--BaseDatos:Motor=SqlServer"
+Update-Database -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.Api
+```
+
+Crea la tabla `auditoria_cambio` con su índice.
+
+### Paso 9. Probarlo
+
+Lo probé con .NET 11, EF Core 11, PostgreSQL 18 y SQL Server Express, con el
+mismo resultado en los dos:
+
+| Paso | Resultado |
+|---|---|
+| El usuario 7 crea el hotel "Centro" | `usuario_crea = 7` y `fecha_crea` en UTC, sin que el caso de uso los toque |
+| El usuario 9 lo renombra a "Centro Lima" y además pone `UsuarioCrea = 999` | `usuario_crea` sigue en 7 y `usuario_edita = 9`. Historial: `editar Hotel#1 usuario=9 ip=10.0.0.9 {"Nombre":{"antes":"Centro","despues":"Centro Lima"}}` |
+| Crear otro hotel "Centro Lima" en la misma empresa | `UniqueConstraintException` (índice `ix_hotel_id_empresa_nombre`): 409 |
+| Borrar la empresa que tiene el hotel | `ReferenceConstraintException`: 409 |
+| El usuario 9 borra el hotel | Historial `eliminar` con todos los valores que tenía |
+| En un mismo guardado, renombrar un hotel y crear dos con el mismo nombre | Falla por el duplicado y no queda historial del renombre: todo va en una sola transacción |
+
+Por la API: renombra un hotel desde Scalar y revisa la tabla:
+
+```sql
+SELECT accion, entidad, clave, id_usuario, ip, cambios, fecha
+FROM auditoria_cambio ORDER BY id DESC LIMIT 5;
+```
+
+En SQL Server, `SELECT TOP 5 ...` en vez de `LIMIT 5`.
+
+### Qué no audita el interceptor
+
+| Caso | Por qué | Qué hacer |
+|---|---|---|
+| `ExecuteUpdateAsync` y `ExecuteDeleteAsync` (fase 11) | No pasan por `SaveChanges` | Llenar `usuario_edita` y `fecha_edita` en el `SetProperty`. Si necesitas historial, cargar y guardar con `SaveChanges` |
+| SQL propio con `ExecuteSql` | Igual | Evitarlo para cambios. Si es inevitable, escribir la auditoría en el mismo SQL |
+| Cambios hechos a mano en la base | No pasan por la aplicación | El usuario de la aplicación no debe ser dueño de la base (fase 0). Para el DBA, auditoría del propio motor (`pgaudit`, SQL Server Audit) |
+
+El historial no reemplaza al log. El log de Serilog responde "qué pasó en el
+sistema y por qué falló". La tabla `auditoria_cambio` responde "quién cambió
+este dato y qué valor tenía antes", y se puede mostrar en una pantalla del
+sistema.
+
+Listo cuando: crear y editar un hotel llena los cuatro campos solos, el
+historial guarda la edición y un nombre repetido responde 409.
+
+<details><summary>Preguntas de entrevista</summary>
+
+1. ¿Por qué un interceptor y no llenar los campos en cada caso de uso?
+   Porque se aplica a todo `SaveChanges` sin que nadie lo recuerde. Repetirlo
+   en cada método es fácil de olvidar en uno nuevo.
+2. ¿Por qué no triggers con contexto de sesión?
+   Son propios de un motor y, con el pool de conexiones, el contexto hay que
+   limpiarlo en cada uso o la conexión siguiente lo hereda. El interceptor
+   funciona igual en PostgreSQL y SQL Server.
+3. ¿El historial se guarda aunque falle el cambio?
+   No. Va en el mismo `SaveChanges` y en la misma transacción: se guardan los
+   dos o ninguno.
+4. ¿Qué cambios se escapan de la auditoría?
+   `ExecuteUpdate`, `ExecuteDelete`, el SQL propio y los cambios hechos fuera
+   de la aplicación.
+5. ¿Por qué `IContextoAuditoria` en Application y su implementación en Api?
+   Application dice qué necesita (usuario, IP, petición) sin saber de HTTP.
+   Api lo saca de la petición y los jobs tienen su propia implementación. Es
+   inversión de dependencias.
+6. ¿Por qué no atrapas `DbUpdateException` en cada caso de uso?
+   Porque un `IExceptionHandler` lo hace una sola vez para todo el sistema. El
+   caso de uso solo se ocupa de su regla.
+
+</details>
+
+---
+
+## Fase 11. Consultas rápidas con millones de filas
+
+Cuando la tabla `reserva` pase del millón de filas, una consulta que hoy tarda
+2 ms puede tardar medio segundo. Esta fase te enseña a encontrar esas
+consultas y a corregirlas sin dejar EF Core.
+
+Requisito: la entidad `Reserva` del módulo Reservas, con `DbSet<Reserva>
+Reservas` en `IAppDbContext`. Los ejemplos usan estas columnas: `id`,
+`id_empresa`, `id_hotel`, `id_huesped`, `fecha_ingreso`, `fecha_salida`,
+`estado`, `total` y las de auditoría. Si todavía no tienes Reservas, lee la
+fase ahora y aplícala cuando llegues.
+
+Todas las cifras de esta fase salen de una prueba con .NET 11 y EF Core 11,
+con 2 000 000 de reservas repartidas en 20 hoteles de 2 empresas (unas 100 000
+por hotel), en la misma PC con PostgreSQL 18 y SQL Server Express. Cada cifra
+es la mediana de 5 ejecuciones. En un servidor los números cambian, pero la
+diferencia entre una forma y otra se mantiene.
+
+El orden importa: primero mides, después corriges. Agregar índices o
+reescribir consultas sin medir es adivinar.
+
+### Paso 1. Encontrar las consultas lentas
+
+En desarrollo ya ves el SQL en la consola (fase 9). En producción necesitas
+que la aplicación te avise sola. Un interceptor de comandos registra en el
+log toda consulta que pase de 500 ms, con su SQL.
+
+#### Hoteles.Infrastructure/Datos/Interceptores/ConsultaLentaInterceptor.cs
+
+```csharp
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
+
+namespace Hoteles.Infrastructure.Datos.Interceptores;
+
+public sealed partial class ConsultaLentaInterceptor(ILogger<ConsultaLentaInterceptor> logger) : DbCommandInterceptor
+{
+    private static readonly TimeSpan Limite = TimeSpan.FromMilliseconds(500);
+
+    public override ValueTask<DbDataReader> ReaderExecutedAsync(
+        DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+    {
+        Revisar(command, eventData);
+        return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<int> NonQueryExecutedAsync(
+        DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        Revisar(command, eventData);
+        return base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
+    }
+
+    private void Revisar(DbCommand command, CommandExecutedEventData eventData)
+    {
+        if (eventData.Duration > Limite)
+            ConsultaLenta(logger, (long)eventData.Duration.TotalMilliseconds, command.CommandText);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Consulta lenta: {Milisegundos} ms\n{Sql}")]
+    private static partial void ConsultaLenta(ILogger logger, long milisegundos, string sql);
+}
+```
+
+En `DependencyInjection.cs`, `AddDbContext` ya recibe el proveedor de
+servicios (`sp`) desde la fase 10. Agrega el interceptor junto al de
+auditoría:
+
+```csharp
+opciones.AddInterceptors(
+    sp.GetRequiredService<AuditoriaInterceptor>(),
+    new ConsultaLentaInterceptor(sp.GetRequiredService<ILogger<ConsultaLentaInterceptor>>()));
+```
+
+Agrega `using Microsoft.Extensions.Logging;`.
+
+Para saber de qué caso de uso salió la consulta, márcala con `TagWith`:
+
+```csharp
+db.Reservas.TagWith("ListarReservas").Where(...)
+```
+
+El texto llega como comentario al inicio del SQL. Lo ves en el log, en el
+interceptor y en las herramientas del motor:
+
+```
+warn: Hoteles.Infrastructure.Datos.Interceptores.ConsultaLentaInterceptor
+      Consulta lenta: 51 ms
+-- ListarReservas
+SELECT r.id, r.estado, ... FROM reserva AS r WHERE ...
+```
+
+(Salida real de la prueba, con el límite bajado a 20 ms.)
+
+Cuando ya sabes cuál es la consulta, mira cómo la ejecuta el motor:
+
+| Motor | Cómo ver el plan | En producción |
+|---|---|---|
+| PostgreSQL | `EXPLAIN (ANALYZE, BUFFERS)` delante del SQL, en pgAdmin o psql | La extensión `pg_stat_statements` guarda las consultas más costosas |
+| SQL Server | En SSMS, Incluir plan de ejecución real (Ctrl+M) y ejecutar | Query Store, activado por defecto desde SQL Server 2022 |
+
+El SQL exacto lo sacas con `consulta.ToQueryString()` o del log. En el plan
+busca dos cosas: `Seq Scan` o `Clustered Index Scan` sobre una tabla grande
+(la recorre entera) y una diferencia grande entre las filas estimadas y las
+reales.
+
+### Paso 2. Índices pensados para la consulta
+
+EF Core crea solo un índice por cada clave foránea. Sirve para validar la
+relación, pero casi nunca para los listados. El índice correcto sale de la
+consulta: qué filtra y cómo ordena.
+
+El listado de reservas filtra por empresa (el filtro global), por hotel, y
+ordena por fecha de ingreso. Esa es la forma del índice.
+
+#### Hoteles.Infrastructure/Datos/Configuraciones/ReservaConfiguracion.cs (parte del índice)
+
+```csharp
+var listado = builder.HasIndex(x => new { x.IdEmpresa, x.IdHotel, x.FechaIngreso, x.Id })
+    .HasDatabaseName("ix_reserva_listado");
+SqlServerIndexBuilderExtensions.IncludeProperties(listado, x => new { x.FechaSalida, x.Estado, x.Total, x.IdHuesped });
+NpgsqlIndexBuilderExtensions.IncludeProperties(listado, x => new { x.FechaSalida, x.Estado, x.Total, x.IdHuesped });
+```
+
+Cada motor recibe su versión en su migración:
+
+```sql
+-- PostgreSQL
+CREATE INDEX ix_reserva_listado ON reserva (id_empresa, id_hotel, fecha_ingreso, id) INCLUDE (fecha_salida, estado, total, id_huesped);
+-- SQL Server
+CREATE INDEX [ix_reserva_listado] ON [reserva] ([id_empresa], [id_hotel], [fecha_ingreso], [id]) INCLUDE ([fecha_salida], [estado], [total], [id_huesped]);
+```
+
+Por qué así:
+
+- Primero van las columnas que se comparan con `=` (`id_empresa`,
+  `id_hotel`), después la del rango o del orden (`fecha_ingreso`). Al revés,
+  el índice no sirve para buscar un hotel.
+- `id_empresa` va primero porque el filtro global la agrega a todas las
+  consultas. Si falta en el índice, el motor tiene que ir a la tabla a
+  revisarla fila por fila. En SQL Server eso hizo que, con solo el índice de
+  `id_hotel`, prefiriera recorrer los 2 millones de filas (550 ms).
+- `id` al final deja el orden único. Dos reservas del mismo día siempre salen
+  en el mismo orden, y eso lo necesita la paginación por cursor (paso 4).
+- `INCLUDE` guarda columnas extra en el índice sin ordenarlas por ellas. El
+  listado se responde solo con el índice, sin ir a la tabla. Se llama índice
+  cubriente.
+- `IncludeProperties` se llama con el nombre de la clase porque los dos
+  proveedores tienen un método con la misma firma. Escrito como
+  `listado.IncludeProperties(...)` da el error CS0121 (llamada ambigua). Cada
+  llamada guarda su dato y cada motor lee solo el suyo.
+
+| Consulta (hotel con 100 000 reservas) | Solo índices de FK, PostgreSQL | Con el índice, PostgreSQL | Solo índices de FK, SQL Server | Con el índice, SQL Server |
+|---|---|---|---|---|
+| Página 1 del listado (20 filas) | 49 ms | 0,9 ms | 549 ms | 0,8 ms |
+| Contar las reservas del hotel | 13 ms | 8 ms | 452 ms | 18 ms |
+
+Cada índice tiene su costo. Ocupa disco y cada INSERT o UPDATE también lo
+actualiza. Crea índices para las consultas que se usan mucho o que el
+interceptor marcó como lentas, no "por si acaso". Un índice que nadie usa es
+puro costo.
+
+### Paso 3. Traer solo lo que se muestra
+
+Ya lo usas desde la fase 8, pero con millones de filas cuenta mucho más:
+
+| Regla | Por qué |
+|---|---|
+| `AsNoTracking()` en toda consulta que solo lee | El seguimiento de cambios guarda una copia de cada fila. Leer entidades completas con seguimiento fue casi 3 veces más lento (719 ms contra 250 ms con 100 000 filas) |
+| `Select` a un DTO con las columnas que se muestran | Viaja menos y el índice cubriente puede responder solo |
+| Filtrar antes de `ToListAsync` | `ToListAsync()` y después `.Where(...)` trae la tabla entera a memoria y filtra ahí |
+| No usar `Include` en listados | `Include` trae entidades completas. Con `Select`, EF Core arma el JOIN solo con lo que pides (`r.Huesped.Nombre`) |
+| `AsSplitQuery()` si traes varias colecciones | Dos `Include` de colecciones multiplican las filas (explosión cartesiana). `AsSplitQuery` lo parte en una consulta por colección |
+| Nunca una consulta dentro de un `foreach` | Es el problema N+1: 1 consulta para la lista y una más por cada fila. Arma una sola consulta con `Select` o con `Where(x => ids.Contains(x.Id))` |
+
+### Paso 4. Filtros que aprovechan el índice
+
+Un filtro aprovecha el índice si la columna queda sola a un lado de la
+comparación. Si le aplicas una función, el motor tiene que calcularla fila por
+fila. En inglés a esto le dicen consulta sargable.
+
+| Mal (no usa el índice) | Bien | Prueba con índice, PostgreSQL | SQL Server |
+|---|---|---|---|
+| `r.FechaIngreso.Year == 2025 && r.FechaIngreso.Month == 3` | `r.FechaIngreso >= desde && r.FechaIngreso < desde.AddMonths(1)` | 15 ms contra 0,8 ms | 28 ms contra 0,9 ms |
+| `h.Nombre.ToLower() == texto.ToLower()` | Guardar el texto ya normalizado (`Texto.Linea`) y comparar directo | | |
+| `h.Nombre.Contains(texto)` (`LIKE '%texto%'`) | `h.Nombre.StartsWith(texto)` si basta buscar por el inicio | | |
+
+Las dos últimas filas son reglas conocidas de los dos motores, no las medí en
+esta prueba. Buscar texto en medio de la palabra en millones de filas necesita
+otra herramienta: búsqueda de texto completo del motor, o un índice trigram
+(`pg_trgm`) en PostgreSQL.
+
+Un detalle de PostgreSQL: `StartsWith` usa el índice solo si la collation de
+la columna es `C` o si el índice se creó con `text_pattern_ops`. En SQL Server
+lo usa siempre.
+
+### Paso 5. Paginación por cursor
+
+`Skip(n).Take(20)` se traduce a `OFFSET n`. El motor lee y descarta las n
+filas anteriores antes de darte las 20. La página 1 es rápida; la 4500 no.
+
+La paginación por cursor (keyset) recuerda dónde terminó la página anterior y
+pide "las 20 siguientes después de esta fecha y este id". Con el índice del
+paso 2, el motor salta directo a ese punto.
+
+| Hotel con 100 000 reservas, con índice | PostgreSQL | SQL Server |
+|---|---|---|
+| Página 1 | 0,9 ms | 0,8 ms |
+| Página 4500 con `OFFSET` (salta 90 000 filas) | 58 ms | 16 ms |
+| Página 4501 con cursor | 0,6 ms | 0,5 ms |
+
+El cursor cuesta lo mismo en la página 1 que en la 4501.
+
+#### Hoteles.Application/Comun/PaginaCursor.cs
+
+```csharp
+namespace Hoteles.Application.Comun;
+
+public sealed record PaginaCursor<T>(IReadOnlyList<T> Items, string? Siguiente);
+```
+
+#### Hoteles.Application/Reservas/ListarReservas.cs
+
+```csharp
+using System.Globalization;
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Comun;
+using Hoteles.Domain.Reservas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Reservas;
+
+public sealed record ReservaFila(long Id, DateOnly FechaIngreso, DateOnly FechaSalida, string Huesped, EstadoReserva Estado, decimal Total);
+
+public sealed class ListarReservas(IAppDbContext db)
+{
+    public async Task<PaginaCursor<ReservaFila>> Ejecutar(int idHotel, string? cursor, int tamano, CancellationToken ct)
+    {
+        tamano = Math.Clamp(tamano, 1, 100);
+        var consulta = db.Reservas.AsNoTracking().Where(r => r.IdHotel == idHotel);
+
+        if (cursor is not null)
+        {
+            var (fecha, id) = LeerCursor(cursor);
+            consulta = consulta.Where(r => r.FechaIngreso <= fecha && (r.FechaIngreso < fecha || r.Id < id));
+        }
+
+        var items = await consulta
+            .OrderByDescending(r => r.FechaIngreso).ThenByDescending(r => r.Id)
+            .Take(tamano + 1)
+            .Select(r => new ReservaFila(r.Id, r.FechaIngreso, r.FechaSalida, r.Huesped.Nombre, r.Estado, r.Total))
+            .ToListAsync(ct);
+
+        string? siguiente = null;
+        if (items.Count > tamano)
+        {
+            items.RemoveAt(tamano);
+            var ultima = items[^1];
+            siguiente = string.Create(CultureInfo.InvariantCulture, $"{ultima.FechaIngreso:yyyy-MM-dd}_{ultima.Id}");
+        }
+        return new PaginaCursor<ReservaFila>(items, siguiente);
+    }
+
+    private static (DateOnly Fecha, long Id) LeerCursor(string cursor)
+    {
+        var partes = cursor.Split('_');
+        if (partes.Length == 2
+            && DateOnly.TryParseExact(partes[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha)
+            && long.TryParse(partes[1], CultureInfo.InvariantCulture, out var id))
+            return (fecha, id);
+        throw new ReglaException("El cursor no es válido.", "cursor");
+    }
+}
+```
+
+Qué hace cada parte:
+
+| Código | Qué hace |
+|---|---|
+| `Math.Clamp(tamano, 1, 100)` | Nadie pide 1 000 000 de filas de golpe con `?tamano=1000000` |
+| `Take(tamano + 1)` | Pide una fila de más. Si llega, hay página siguiente, y no hace falta contar |
+| `ThenByDescending(r => r.Id)` | Desempate: sin él, dos reservas del mismo día podrían repetirse o perderse entre páginas |
+| `r.FechaIngreso <= fecha && (r.FechaIngreso < fecha \|\| r.Id < id)` | "Después de la última fila vista". La primera parte, que parece de más, es la que deja al motor saltar en el índice. Con solo el `\|\|` (`fecha < f \|\| (fecha == f && id < i)`), PostgreSQL tardó 28 ms en vez de 0,7 ms |
+| `siguiente = "2024-04-20_1233080"` | El cursor es la fecha y el id de la última fila. El frontend lo devuelve tal cual para pedir la página que sigue |
+| `ReglaException` | Un cursor alterado a mano responde 400 con `ManejadorReglas` (fase 8), no 500 |
+
+En `HotelesController`, con la ruta `GET /api/hoteles/{idHotel}/reservas?cursor=...&tamano=20`:
+
+```csharp
+[HttpGet("{idHotel:int}/reservas")]
+public async Task<IActionResult> Reservas(int idHotel, string? cursor, ListarReservas listar, CancellationToken ct, int tamano = 20)
+    => Ok(await listar.Ejecutar(idHotel, cursor, tamano, ct));
+```
+
+Y en `Program.cs`, junto a `CrearHotel`:
+
+```csharp
+builder.Services.AddScoped<ListarReservas>();
+builder.Services.AddScoped<OcupacionPorDia>();
+builder.Services.AddScoped<MarcarNoPresentados>();
+```
+
+`MarcarNoPresentados` (paso 6) pide `TimeProvider`. Si todavía no lo
+registraste, agrega `builder.Services.AddSingleton(TimeProvider.System);`.
+
+El filtro global por empresa sigue funcionando: si piden un hotel de otra
+empresa, la lista llega vacía.
+
+Lo que pierdes con el cursor:
+
+- No puedes saltar a la página 37. Solo se avanza: "Cargar más" o scroll
+  infinito. Para reservas, ventas y movimientos de almacén es lo normal.
+- No trae el total. Contar 100 000 filas costó 8 ms en PostgreSQL y 18 ms en
+  SQL Server con índice, y crece con la tabla. Si la pantalla necesita "1 234
+  resultados", cuenta aparte y solo en la primera página, o muestra "más de
+  1 000".
+
+`Pagina<T>` con `Skip` y `Take` sigue sirviendo para tablas que no crecen
+(catálogos, usuarios, habitaciones) y para pantallas que necesitan ir a una
+página exacta.
+
+### Paso 6. Cambios masivos sin cargar las filas
+
+Para cambiar muchas filas con la misma regla, cargarlas, modificarlas y llamar
+a `SaveChangesAsync` es lento: EF Core trae cada fila a memoria y manda un
+UPDATE por cada una (agrupados en lotes). `ExecuteUpdateAsync` manda un solo
+UPDATE con el WHERE.
+
+#### Hoteles.Application/Reservas/MarcarNoPresentados.cs
+
+```csharp
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Reservas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Reservas;
+
+public sealed class MarcarNoPresentados(IAppDbContext db, IUsuarioActual usuario, TimeProvider reloj)
+{
+    public Task<int> Ejecutar(int idHotel, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var hoy = DateOnly.FromDateTime(ahora);
+        return db.Reservas
+            .Where(r => r.IdHotel == idHotel && r.Estado == EstadoReserva.Confirmada && r.FechaIngreso < hoy)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Estado, EstadoReserva.NoSePresento)
+                .SetProperty(r => r.UsuarioEdita, usuario.Id)
+                .SetProperty(r => r.FechaEdita, ahora), ct);
+    }
+}
+```
+
+| Cambiar unas 100 000 reservas y revertirlas | PostgreSQL | SQL Server |
+|---|---|---|
+| Cargar, cambiar y `SaveChangesAsync` | 10,1 s | 11,1 s |
+| `ExecuteUpdateAsync` | 3,3 s | 4,8 s |
+
+Lo que tienes que saber antes de usarlo:
+
+- No pasa por `SaveChanges`, así que el interceptor de auditoría no se
+  entera. Por eso el ejemplo llena `UsuarioEdita` y `FechaEdita` a mano. El
+  historial de cambios campo por campo tampoco se guarda.
+- No pasa por los métodos de la entidad, así que no valida reglas. Úsalo solo
+  cuando la regla cabe entera en el WHERE.
+- Se ejecuta en el momento, no espera a `SaveChangesAsync`. Si tiene que ir
+  junto con otros cambios, abre una transacción con
+  `db.Database.BeginTransactionAsync()`. Para eso `IAppDbContext` tendría que
+  exponer `Database`; agrégalo cuando lo necesites.
+- El filtro global sí se aplica: en la prueba, el UPDATE tocó solo las filas
+  de la empresa del contexto.
+- `ExecuteDeleteAsync` funciona igual para borrar.
+
+Para cargar millones de filas desde un archivo (una migración de datos
+antigua, por ejemplo), `AddRange` tampoco sirve. Lo rápido es la carga masiva
+de cada motor (`SqlBulkCopy` en SQL Server, `COPY` con
+`BeginBinaryImport` de Npgsql), en `Infrastructure/Importacion`. Llegará con
+el módulo de importación.
+
+### Paso 7. CTE y consultas complejas
+
+Una CTE (Common Table Expression) es una consulta con nombre que se escribe
+antes del `SELECT` principal con `WITH`:
+
+```sql
+WITH reservas_mes AS (
+    SELECT id, fecha_ingreso, fecha_salida FROM reserva WHERE ...)
+SELECT ... FROM reservas_mes ...
+```
+
+Antes de escribir una, tres cosas que te ahorran trabajo.
+
+#### 1. Una CTE no es más rápida por ser CTE
+
+Los dos motores la tratan como una subconsulta y la mezclan con el resto
+(PostgreSQL desde la versión 12). Sirve para ordenar y leer mejor un SQL
+largo, no para acelerarlo.
+
+Lo probé con un reporte de ocupación por día del mes (cuántas habitaciones
+ocupadas tuvo el hotel cada día), escrito de tres formas:
+
+| Ocupación por día de marzo, un hotel | PostgreSQL | SQL Server |
+|---|---|---|
+| CTE recursiva que genera los días y cruza con las reservas | 9 ms | 279 ms |
+| CTE con `generate_series` o `GENERATE_SERIES`, sin recursión | 10 ms | 62 ms |
+| LINQ trae las 2761 estadías del mes y cuenta en C# | 6 ms | 10 ms |
+
+Las tres dieron el mismo resultado. En SQL Server la CTE recursiva fue la más
+lenta: el motor no sabe cuántas filas va a generar la recursión, estima mal y
+elige un mal plan. Una versión anterior de la prueba tardaba 260 ms también en
+PostgreSQL porque el JOIN no tenía el filtro de fechas por abajo; con el filtro
+dentro de la CTE `reservas_mes`, bajó a 9 ms. Lo que acelera es el filtro bien
+puesto, no la CTE.
+
+#### 2. LINQ ya genera funciones de ventana
+
+"La última reserva de cada huésped" parece pedir una CTE con `ROW_NUMBER()`.
+EF Core 11 la arma solo desde LINQ:
+
+```csharp
+db.Reservas.AsNoTracking()
+    .Where(r => r.IdHotel == idHotel)
+    .GroupBy(r => r.IdHuesped)
+    .Select(g => g.OrderByDescending(r => r.FechaIngreso)
+        .Select(r => new { r.IdHuesped, r.FechaIngreso, r.Total })
+        .First())
+```
+
+El SQL que generó, en los dos motores, incluye
+`ROW_NUMBER() OVER(PARTITION BY r0.id_huesped ORDER BY r0.fecha_ingreso DESC)`
+con el filtro global aplicado. Antes de escribir SQL a mano, mira qué genera
+LINQ con `ToQueryString()`.
+
+#### 3. Si el resultado es chico, calcula en C#
+
+El reporte de ocupación ganó con LINQ porque el mes de un hotel son unos
+pocos miles de filas. Es portable, usa el filtro global y se prueba sin base.
+
+#### Hoteles.Application/Reservas/OcupacionPorDia.cs
+
+```csharp
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Reservas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Reservas;
+
+public sealed record OcupacionDia(DateOnly Dia, int Ocupadas);
+
+public sealed class OcupacionPorDia(IAppDbContext db)
+{
+    public async Task<IReadOnlyList<OcupacionDia>> Ejecutar(int idHotel, DateOnly desde, DateOnly hasta, CancellationToken ct)
+    {
+        var estadias = await db.Reservas.AsNoTracking()
+            .Where(r => r.IdHotel == idHotel && r.Estado != EstadoReserva.Anulada
+                     && r.FechaIngreso <= hasta && r.FechaSalida > desde)
+            .Select(r => new { r.FechaIngreso, r.FechaSalida })
+            .ToListAsync(ct);
+
+        return Enumerable.Range(0, hasta.DayNumber - desde.DayNumber + 1)
+            .Select(desde.AddDays)
+            .Select(dia => new OcupacionDia(dia, estadias.Count(e => e.FechaIngreso <= dia && e.FechaSalida > dia)))
+            .ToList();
+    }
+}
+```
+
+Valida en el controlador que el rango no pase de unos meses. Si alguien pide
+diez años, la lista en memoria crece.
+
+#### Cuándo sí escribir SQL con CTE
+
+- Recursión sobre una jerarquía: categorías de productos con subcategorías,
+  menú con submenús.
+- Reportes de varios pasos sobre millones de filas que no caben en memoria:
+  ranking de huéspedes del año, ventas acumuladas por mes.
+- Cuando el plan de LINQ sale mal y medirlo con el paso 1 lo confirma.
+
+En esos casos se sigue usando EF Core, con `Database.SqlQuery<T>`. No hace
+falta Dapper. El SQL cambia por motor, así que va en Infrastructure, detrás de
+una interfaz de Application, como cualquier otro detalle de la base:
+
+```
+Hoteles.Application/Reservas/IReporteOcupacion.cs        la interfaz
+Hoteles.Infrastructure/Reportes/PostgreSql/ReporteOcupacion.cs
+Hoteles.Infrastructure/Reportes/SqlServer/ReporteOcupacion.cs
+```
+
+`DependencyInjection` registra la del motor elegido en el mismo `switch` de la
+fase 6.
+
+Así queda la versión de PostgreSQL de la prueba:
+
+```csharp
+public sealed class ReporteOcupacion(AppDbContext db, IUsuarioActual usuario) : IReporteOcupacion
+{
+    public async Task<IReadOnlyList<OcupacionDia>> PorDia(int idHotel, DateOnly desde, DateOnly hasta, CancellationToken ct)
+        => await db.Database.SqlQuery<OcupacionDia>($"""
+            WITH RECURSIVE dias AS (
+                SELECT CAST({desde} AS date) AS dia
+                UNION ALL
+                SELECT dia + 1 FROM dias WHERE dia < {hasta}),
+            reservas_mes AS (
+                SELECT id, fecha_ingreso, fecha_salida FROM reserva
+                WHERE id_empresa = {usuario.IdEmpresa} AND id_hotel = {idHotel} AND estado <> 9
+                  AND fecha_ingreso <= {hasta} AND fecha_salida > {desde})
+            SELECT d.dia, COUNT(r.id)::int AS ocupadas
+            FROM dias d
+            LEFT JOIN reservas_mes r ON r.fecha_ingreso <= d.dia AND r.fecha_salida > d.dia
+            GROUP BY d.dia
+            ORDER BY d.dia
+            """).ToListAsync(ct);
+}
+```
+
+La de SQL Server cambia la sintaxis: `WITH` sin `RECURSIVE`,
+`DATEADD(day, 1, dia)`, `COUNT(r.id)` sin `::int` y `OPTION (MAXRECURSION
+400)` al final, porque el límite por defecto es 100 niveles.
+
+Reglas para el SQL propio, todas salen de errores de la prueba:
+
+| Regla | Por qué |
+|---|---|
+| `$"""..."""` con valores entre llaves | `SqlQuery` recibe un `FormattableString` y convierte cada `{valor}` en parámetro. No hay inyección SQL. Nunca armes el texto con `+` ni uses `SqlQueryRaw` con valores del usuario |
+| `id_empresa = {usuario.IdEmpresa}` escrito a mano | El filtro global no se aplica al SQL propio. Si lo olvidas, el reporte muestra datos de otras empresas |
+| Alias en snake_case sin comillas (`d.dia`, `AS ocupadas`) | Con `UseSnakeCaseNamingConvention`, EF Core busca la propiedad `Ocupadas` en la columna `ocupadas` |
+| No agregar `.Where` ni `.OrderBy` de LINQ encima | EF Core envuelve el SQL en una subconsulta. PostgreSQL lo acepta, pero SQL Server no permite `WITH` dentro de una subconsulta y lanza "'FromSql' or 'SqlQuery' was called with non-composable SQL". Todo el filtro y el orden van dentro del SQL |
+| Medir contra la versión LINQ | Como en la tabla de arriba, a veces gana la más simple |
+
+Si el mismo SQL largo se usa en varias pantallas, otra opción es guardarlo
+como vista (`CREATE VIEW`, en una migración de cada motor con
+`migrationBuilder.Sql(...)`) y mapearla con `ToView("vista_x")` y
+`HasNoKey()`. Una vista sí se puede filtrar con LINQ en los dos motores.
+
+### Dos creencias: los procedimientos almacenados y NOLOCK
+
+En zenda, `GetAllAsync` de `AfpRepository` llama al procedimiento
+`SP_AFP_LISTA` con `WITH (NOLOCK)` en sus 7 tablas, pensando que así es más
+rápido. Lo medí en SQL Server Express con la misma forma de consulta (AFP con
+JOIN a banco dos veces y a usuario):
+
+| Forma de leer | 10 filas | 100 000 filas |
+|---|---|---|
+| SP con lectura manual (como zenda) | 0,32 ms | 250 ms |
+| SP con NOLOCK | 0,29 ms | 256 ms |
+| SQL de texto con Dapper | 0,23 ms | 255 ms |
+| EF Core con `AsNoTracking` y `Select` | 0,67 ms | 288 ms |
+| EF Core con consulta compilada | 0,40 ms | 233 ms |
+| EF Core con seguimiento de cambios | 0,62 ms | 719 ms |
+
+El SP no es más rápido. SQL Server guarda en caché el plan de un SP y el de
+una consulta parametrizada de la misma forma, y EF Core siempre manda
+parámetros. Esa creencia viene de versiones antiguas de SQL Server. Con 10
+filas EF Core tarda unos 0,3 ms más, y eso no se nota en una petición HTTP
+que tarda de 5 a 50 ms. Lo que sí pesa es el seguimiento de cambios.
+
+Un SP sí aporta cuando un proceso hace muchos pasos dentro de la base (un
+cierre de mes) y te ahorras idas y vueltas. Para un `SELECT` de lista, solo
+deja la lógica repartida entre C# y la base, más difícil de probar y atada a
+un motor.
+
+`NOLOCK` hace que la consulta no espere los bloqueos de quien está
+escribiendo. Es lo mismo que `READ UNCOMMITTED`. Prueba: una transacción
+cambia la AFP 1 a "CAMBIO SIN CONFIRMAR" y no confirma todavía; otra conexión
+la lee.
+
+| Lectura | Tiempo | Qué devolvió |
+|---|---|---|
+| `SELECT` normal | 3028 ms | Esperó hasta el tiempo límite |
+| `SELECT WITH (NOLOCK)` | 2 ms | "CAMBIO SIN CONFIRMAR" |
+| Después del `ROLLBACK` | 0 ms | "AFP 1": el dato que leyó NOLOCK nunca existió |
+| `SELECT` normal con `READ_COMMITTED_SNAPSHOT ON` | 7 ms | "AFP 1": no espera y lee el último dato confirmado |
+
+- Sin escrituras al mismo tiempo, NOLOCK no acelera nada: 0,29 contra
+  0,32 ms es ruido.
+- Con escrituras, lee datos sin confirmar (lectura sucia), puede saltarse
+  filas o leerlas dos veces si se mueven páginas, y puede fallar con el error
+  601.
+- La alternativa es activar una vez en la base
+  `ALTER DATABASE Hoteles SET READ_COMMITTED_SNAPSHOT ON;`. No cambia ninguna
+  consulta ni EF Core. Azure SQL ya viene así.
+- En PostgreSQL no hace falta: funciona así desde siempre (MVCC). Aunque
+  pidas `READ UNCOMMITTED`, se comporta como `READ COMMITTED`.
+
+### Paso 8. Cuando todo esto no alcance
+
+En orden, de lo más simple a lo más costoso:
+
+| Medida | Cuándo |
+|---|---|
+| Tablas de resumen (`hotel_resumen_dia`), actualizadas en la misma transacción | KPI y tableros que suman millones de filas en cada consulta. Ya está en el diseño del sistema |
+| `READ_COMMITTED_SNAPSHOT` en SQL Server | Si las lecturas esperan a las escrituras. Nunca `NOLOCK`. PostgreSQL ya funciona así |
+| Consultas compiladas (`EF.CompileAsyncQuery`) | Solo en una consulta muy usada cuando el interceptor muestra que el tiempo se va en EF Core y no en la base. En la prueba ganó unos 0,3 ms por consulta |
+| Particionar `reserva` por año | Decenas de millones de filas y consultas que siempre filtran por fecha |
+| Réplica de solo lectura para reportes | Cuando los reportes pesados frenan la operación del día |
+
+Un descarte: `AddDbContextPool` reutiliza los `DbContext` entre peticiones,
+pero el interceptor de auditoría usa datos de cada petición (el usuario). No
+combina con el pool y la ganancia es chica. No se usa.
+
+Listo cuando: el listado de reservas usa cursor y el índice
+`ix_reserva_listado`, el interceptor registra las consultas lentas y sabes
+leer un plan de ejecución.
+
+<details><summary>Preguntas de entrevista</summary>
+
+1. ¿Por qué `OFFSET` se vuelve lento en páginas altas?
+   Porque el motor lee y descarta todas las filas anteriores. La página 4500
+   lee 90 000 filas para devolver 20. Con cursor salta directo por el
+   índice: 0,6 ms contra 58 ms en la prueba.
+2. ¿Qué limitaciones tiene la paginación por cursor?
+   No permite saltar a una página exacta ni trae el total. Además, el orden
+   tiene que ser único: por eso se desempata con el id.
+3. ¿En qué orden van las columnas de un índice compuesto?
+   Primero las que se comparan por igualdad, luego la del rango o el orden.
+   Si hay un filtro global por empresa, `id_empresa` va dentro del índice.
+4. ¿Qué es un índice cubriente?
+   Uno que tiene todas las columnas que pide la consulta (con `INCLUDE`), así
+   el motor responde sin leer la tabla.
+5. ¿Qué es una consulta sargable?
+   Una cuyo filtro puede usar el índice porque la columna queda sola en la
+   comparación. `YEAR(fecha) = 2025` no lo es; `fecha >= '2025-01-01' AND
+   fecha < '2026-01-01'` sí.
+6. ¿Una CTE es más rápida que una subconsulta?
+   No. Los dos motores la tratan como subconsulta. Sirve para leer mejor y
+   para la recursión. Una CTE recursiva puede ser lenta porque el motor
+   estima mal cuántas filas genera.
+7. ¿Cuándo usas `ExecuteUpdateAsync` y qué cuidado tienes?
+   Para cambiar muchas filas con una regla que cabe en un WHERE. No pasa por
+   `SaveChanges`: no dispara el interceptor de auditoría ni valida en la
+   entidad, y se ejecuta en el momento.
+8. ¿Cómo encuentras una consulta lenta en producción?
+   Con un interceptor que registra las que pasan un límite, `TagWith` para
+   saber de qué caso de uso salen, y Query Store o `pg_stat_statements` en
+   la base. Después leo el plan con `EXPLAIN ANALYZE` o el plan real de
+   SSMS.
+9. ¿Cómo ejecutas SQL propio sin perder la seguridad de EF Core?
+   Con `Database.SqlQuery<T>` y un string interpolado: cada valor viaja como
+   parámetro. El filtro por empresa hay que escribirlo, porque los filtros
+   globales no se aplican al SQL propio.
+10. ¿Un procedimiento almacenado es más rápido que EF Core?
+    No para un `SELECT`: SQL Server guarda el plan de los dos igual y EF Core
+    manda consultas parametrizadas. Medido, quedan en el mismo rango. El SP
+    conviene en procesos de muchos pasos dentro de la base.
+11. ¿Para qué sirve `WITH (NOLOCK)`?
+    Para que la lectura no espere los bloqueos de quien escribe. El costo es
+    leer datos sin confirmar, que pueden deshacerse, y saltarse o repetir
+    filas. No acelera nada si nadie escribe. Prefiero
+    `READ_COMMITTED_SNAPSHOT`: no espera y lee el último dato confirmado.
+    NOLOCK solo lo usaría en un monitoreo aproximado, nunca en montos ni
+    reportes contables.
+
+</details>
+
+---
+
 ## Anexo. Las fases 1 a 3 en un solo script
 
 Para repetir la base desde cero por consola (por ejemplo, para practicar antes
@@ -3982,9 +6644,206 @@ más rápido que arreglar un estado a medias.
 
 | Parte | Contenido |
 |---|---|
-| Auditoría y errores | Interceptor que llena `usuario_crea` y `fecha_edita`, manejador global de errores con ProblemDetails, código repetido como 409 (`EntityFramework.Exceptions`). Los logs con Serilog ya están en la fase 9. |
-| Seguridad | Usuarios, roles y permisos por módulo, login con BCrypt, JWT y refresh token en cookies `__Host-`, rate limiting, `IUsuarioActual`. |
+| Seguridad | Usuarios, roles y permisos por módulo, login con BCrypt, JWT y refresh token en cookies `__Host-`, rate limiting, `IUsuarioActual`, superadministrador con `amb = sistema` y su panel de solo lectura en `/api/sistema`. |
 | Catálogos | `docs/GUIA_CATALOGOS.md`. |
 | Tiempo real | SignalR por hotel y por rol. |
 | Pruebas | `docs/GUIA_PRUEBAS.md`. |
 | Despliegue | `docs/GUIA_DESPLIEGUE.md` (Windows Server con IIS y Linux con Docker). |
+| Correos | Plantillas HTML que edita el admin y envío por bandeja de salida (diseño abajo). |
+| Comprobantes | Varios RUC por cliente y series compartidas entre hoteles (diseño abajo). |
+
+### Plantillas de correo (diseño)
+
+Un módulo donde el admin escribe plantillas HTML (confirmación de reserva,
+recordatorio de salida) y el sistema las llena con los datos de cada caso.
+Hay dos fuentes de HTML, con riesgos distintos:
+
+| Fuente | Ejemplo | Riesgo | Defensa |
+|---|---|---|---|
+| La plantilla, que escribe el admin | `<p>Hola {{ Nombre }}, tu reserva...</p>` | Mete un `<script>`, un `onclick` o un enlace a una página falsa | Sanitizar al guardar, con el paquete `HtmlSanitizer` |
+| Los datos que se insertan | El nombre del huésped que llegó de la web | Alguien se registra como `<script>...</script>Ana` | El motor de plantillas escapa cada valor al generar el correo |
+
+El motor recomendado es Fluid (paquete `Fluid.Core`, sintaxis Liquid:
+`{{ Nombre }}`, `{% if %}`, `{% for %}`):
+
+```csharp
+var parser = new FluidParser();
+if (!parser.TryParse(plantillaGuardada, out var plantilla, out var error))
+    return Resultado.Conflicto<string>($"La plantilla tiene un error: {error}", "plantilla_invalida");
+
+var contexto = new TemplateContext(new DatosCorreoReserva(huesped.Nombre, reserva.Codigo, entrada));
+var html = plantilla.Render(contexto, HtmlEncoder.Default);
+```
+
+Probado con Fluid.Core 3.0.1 y .NET 11:
+
+| Prueba | Resultado |
+|---|---|
+| Nombre `<script>alert(1)</script>Ana` | Sale `&lt;script&gt;...Ana`: el correo muestra el texto, no ejecuta nada |
+| La plantilla intenta `{{ Nombre.GetType }}` | Sale vacío: solo ve las propiedades del objeto que le pasas |
+| La plantilla pide un dato que no existe | Sale vacío, no falla |
+
+Por qué Fluid y no Razor: Razor compila C#. Si el admin puede editar una
+plantilla Razor, puede escribir código que se ejecuta en el servidor
+(inyección de plantillas del lado del servidor, SSTI). Liquid se diseñó para
+plantillas de usuarios: no ejecuta código. Handlebars.Net también escapa por
+defecto, pero permite registrar helpers en C# que la plantilla llama, y cada
+helper es código que hay que revisar.
+
+Reglas del módulo:
+
+- Un DTO por tipo de correo (`DatosCorreoReserva`), nunca la entidad. Con el
+  `Usuario` completo, una plantilla con `{{ HashContrasena }}` lo imprimiría.
+- `TryParse` al guardar la plantilla: el admin ve el error antes de que
+  falle un envío.
+- El asunto también se arma con la plantilla, en una sola línea
+  (`Texto.Linea`).
+- Los enlaces los arma el sistema desde la configuración
+  (`https://tuhotel.pe/reservas/{codigo}`); la plantilla no recibe URLs
+  escritas por usuarios.
+- El envío no va dentro de la petición: se guarda en `correo_salida` en la
+  misma transacción y lo envía Hangfire. Un SMTP caído no hace fallar la
+  reserva, y el correo se reintenta.
+
+Dónde va cada pieza:
+
+| Pieza | Capa | Por qué |
+|---|---|---|
+| `IPlantillas` y `ICorreo` (interfaces) | `Application/Correos` | El caso de uso pide "arma este correo" y "envíalo" sin saber con qué librería |
+| `EnviarConfirmacionReserva` | `Application/Correos` | Decide qué plantilla y qué datos |
+| `FluidPlantillas` | `Infrastructure/Correos` | Fluid es un detalle técnico; cambiarlo por otro motor no toca Application |
+| `SmtpCorreo` (MailKit) | `Infrastructure/Correos` | Igual: otro proveedor es otra clase que implementa `ICorreo` |
+
+### Varios RUC por cliente y series compartidas (diseño)
+
+Hoy `empresa` hace dos papeles: es el RUC y es el cliente del sistema (el
+filtro `id_empresa`). Si un dueño tiene hoteles con RUC distintos, hay que
+separarlos. Este diseño se aplicará antes del módulo de comprobantes;
+cambia `id_empresa` por `id_cuenta` en el filtro global, los claims y el
+superadministrador.
+
+```text
+cuenta 1 ---- n empresa (RUC) 1 ---- n hotel
+cuenta 1 ---- n rol, usuario
+usuario 1 ---- n usuario_acceso (una empresa entera o un hotel)
+empresa 1 ---- n serie 1 ---- n serie_hotel n ---- 1 hotel
+serie_hotel 1 ---- n comprobante
+```
+
+Las reglas que resuelve:
+
+- Un hotel es de una sola empresa: `hotel.id_empresa` es una columna, no
+  una tabla de asignación, así que no puede tener dos.
+- Una serie (F001) es del RUC y lleva el único contador. Varios hoteles del
+  mismo RUC pueden compartirla (`serie_hotel`): la serie queda consecutiva
+  (1, 2, 3, 4) y cada hotel, visto solo, tiene saltos. Lo que no se puede es
+  un contador por hotel con la misma serie: saldrían dos F001-1 del mismo
+  RUC y SUNAT rechaza el duplicado.
+- El admin recibe acceso a una empresa entera (`id_hotel` vacío, incluye los
+  hoteles futuros) y un recepcionista a un solo hotel.
+
+```sql
+CREATE TABLE cuenta (
+    id     integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nombre varchar(150) NOT NULL,
+    activo boolean NOT NULL DEFAULT true
+);
+CREATE TABLE empresa (
+    id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_cuenta    integer NOT NULL REFERENCES cuenta (id),
+    ruc          char(11) NOT NULL UNIQUE,
+    razon_social varchar(200) NOT NULL,
+    activo       boolean NOT NULL DEFAULT true,
+    UNIQUE (id, id_cuenta),
+    CHECK (ruc ~ '^(10|15|17|20)[0-9]{9}$')
+);
+CREATE TABLE hotel (
+    id                     integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_cuenta              integer NOT NULL,
+    id_empresa             integer NOT NULL,
+    nombre                 varchar(150) NOT NULL,
+    codigo_establecimiento char(4) NOT NULL,   -- anexo SUNAT: 0000 es el domicilio fiscal
+    activo                 boolean NOT NULL DEFAULT true,
+    FOREIGN KEY (id_empresa, id_cuenta) REFERENCES empresa (id, id_cuenta),
+    UNIQUE (id_empresa, nombre),
+    UNIQUE (id_empresa, codigo_establecimiento),
+    UNIQUE (id, id_empresa),
+    CHECK (codigo_establecimiento ~ '^[0-9]{4}$')
+);
+CREATE TABLE usuario_acceso (
+    id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_usuario integer NOT NULL,
+    id_cuenta  integer NOT NULL,
+    id_empresa integer NOT NULL,
+    id_hotel   integer,                    -- vacío: todos los hoteles de esa empresa
+    FOREIGN KEY (id_usuario, id_cuenta) REFERENCES usuario (id, id_cuenta),
+    FOREIGN KEY (id_empresa, id_cuenta) REFERENCES empresa (id, id_cuenta),
+    FOREIGN KEY (id_hotel, id_empresa)  REFERENCES hotel (id, id_empresa),
+    UNIQUE NULLS NOT DISTINCT (id_usuario, id_empresa, id_hotel)
+);
+CREATE TABLE serie (
+    id               integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_empresa       integer NOT NULL REFERENCES empresa (id),
+    tipo_comprobante char(2) NOT NULL,     -- 01 factura, 03 boleta, 07 crédito, 08 débito
+    serie            char(4) NOT NULL,
+    ultimo_numero    integer NOT NULL DEFAULT 0 CHECK (ultimo_numero >= 0),
+    activo           boolean NOT NULL DEFAULT true,
+    UNIQUE (id_empresa, tipo_comprobante, serie),
+    UNIQUE (id, id_empresa),
+    CHECK ((tipo_comprobante = '01' AND serie ~ '^F[A-Z0-9]{3}$')
+        OR (tipo_comprobante = '03' AND serie ~ '^B[A-Z0-9]{3}$')
+        OR (tipo_comprobante IN ('07', '08') AND serie ~ '^[FB][A-Z0-9]{3}$'))
+);
+CREATE TABLE serie_hotel (
+    id_serie   integer NOT NULL,
+    id_hotel   integer NOT NULL,
+    id_empresa integer NOT NULL,
+    activo     boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (id_serie, id_hotel),
+    FOREIGN KEY (id_serie, id_empresa) REFERENCES serie (id, id_empresa),
+    FOREIGN KEY (id_hotel, id_empresa) REFERENCES hotel (id, id_empresa)
+);
+CREATE TABLE comprobante (
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_serie      integer NOT NULL,
+    id_hotel      integer NOT NULL,
+    numero        integer NOT NULL CHECK (numero > 0),
+    fecha_emision timestamptz NOT NULL,
+    total         numeric(12,2) NOT NULL,
+    estado        varchar(20) NOT NULL DEFAULT 'emitido',
+    FOREIGN KEY (id_serie, id_hotel) REFERENCES serie_hotel (id_serie, id_hotel),
+    UNIQUE (id_serie, numero)
+);
+```
+
+`rol` y `usuario` quedan como en la fase 6, con `id_cuenta` en lugar de
+`id_empresa` y `UNIQUE (id, id_cuenta)` en `usuario`. El número se saca en
+la misma transacción que guarda el comprobante:
+
+```sql
+UPDATE serie SET ultimo_numero = ultimo_numero + 1 WHERE id = @id_serie RETURNING ultimo_numero;
+```
+
+No se usa una `SEQUENCE` porque avanza aunque la venta falle y deja huecos;
+el `UPDATE` se deshace con el rollback. Si dos hoteles emiten a la vez, el
+segundo espera unos milisegundos a que termine el primero (la fila queda
+bloqueada hasta el commit) y recibe el número siguiente.
+
+Probado en PostgreSQL 18:
+
+| Prueba | Resultado |
+|---|---|
+| hotel1, hotel2 y hotel3 con F001 del mismo RUC | hotel2 sacó el 1, hotel1 el 2, hotel3 el 3 |
+| Una venta falla después de sacar el número | El rollback lo devuelve: la siguiente usa el mismo número |
+| F001 de facturas otra vez en el mismo RUC | Rechazado (`UNIQUE`); en otro RUC se acepta |
+| Boleta con serie F002 | Rechazado (`CHECK`) |
+| Asignar a un hotel la serie de otro RUC | Rechazado (FK compuesta) |
+| Comprobante de un hotel con una serie que no tiene asignada | Rechazado (FK a `serie_hotel`) |
+| Número repetido en la misma serie | Rechazado |
+| Hotel de un cliente con el RUC de otro cliente, o mismo código de anexo dos veces | Rechazado |
+| Acceso a una empresa de otro cliente, o el mismo acceso dos veces | Rechazado |
+| Quitar un hotel de su serie cuando ya emitió | Rechazado: se pone `activo = false` |
+| Cambiar de RUC a un hotel con accesos o series asignados | Rechazado: si el hotel se vende, se crea uno nuevo con el RUC nuevo |
+
+En SQL Server no existe `NULLS NOT DISTINCT`: un `UNIQUE` normal ya trata
+los vacíos como iguales.
