@@ -1,0 +1,39 @@
+# Este archivo es el último: no se buscan otros .editorconfig en las carpetas de arriba
+root = true
+
+# Para todos los archivos
+[*]
+# Guarda en UTF-8 para que las tildes y la ñ no salgan como símbolos raros
+charset = utf-8
+# Sangría con espacios, no con tabulaciones: se ve igual en cualquier editor
+indent_style = space
+# Deja una línea vacía al final del archivo; Git no marca el cambio "\ No newline at end of file"
+insert_final_newline = true
+# Borra los espacios sobrantestambie al final de cada línea al guardar
+trim_trailing_whitespace = true
+
+# Archivos de configuración: sangría de 2 espacios, la costumbre en JSON, XML y YAML
+[*.{json,xml,csproj,props,slnx,yml}]
+indent_size = 2
+
+# Código C#
+[*.cs]
+# Sangría de 4 espacios, la convención de .NET
+indent_size = 4
+# Obliga a "namespace Hoteles.Domain;" en una línea, sin llaves que metan todo
+# el archivo un nivel adentro. ":warning" la vuelve aviso, y con
+# TreatWarningsAsErrors, un error al compilar
+csharp_style_namespace_declarations = file_scoped:warning
+# CA1716 protege a quien use la biblioteca desde Visual Basic (Set es palabra
+# reservada allí). Este proyecto es solo C#, y Set<T>() es el nombre de EF Core.
+dotnet_diagnostic.CA1716.severity = none
+
+# Las migraciones las genera EF Core: no se revisan como código propio
+[**/Migrations/*.cs]
+generated_code = true
+
+# En las pruebas el nombre lleva guiones bajos: Metodo_Caso_Resultado.
+# CA1707 prohíbe guiones bajos en nombres públicos; aquí se apaga solo en
+# los proyectos que terminan en Tests
+[*Tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
