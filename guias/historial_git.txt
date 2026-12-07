@@ -1,0 +1,22 @@
+Historial de comandos Git del proyecto hoteles
+(repositorio propio: https://github.com/DavidXavi/hoteles, rama main)
+
+[07/12/2026 23:30] - Guardar las guías (fases 7 a 11) en un commit
+  git add docs/GUIA_BACKEND.md docs/GUIA_DESPLIEGUE.md reglas.md
+  git commit -m "Guías: fases 10 y 11, datos iniciales y prueba completa de la API"
+Resultado: commit 357a4b8.
+
+[07/12/2026 23:30] - Guardar el código del backend escrito a mano (fases 4 y 5)
+  git add backend
+  git commit -m "Backend: fase 4 y 5 (Empresas, Texto, ReglaException, AppDbContext y configuraciones)"
+Resultado: commit 2bbd03d. Compila sin avisos.
+
+[07/12/2026 23:30] - Subir los dos commits a GitHub
+  git push origin main
+Resultado: main igual a origin/main. Quedan sin subir docs/img/image.png e image0.png (capturas de NuGet que ninguna guía usa).
+
+[07/12/2026 23:35] - Agregar este historial
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git"
+  git push origin main
+Resultado: historial en el repositorio.
