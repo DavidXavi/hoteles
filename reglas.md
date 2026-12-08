@@ -27,6 +27,8 @@ este sistema debe tener notificaciones push con SignalR segun los roles, los rol
 
 el sistema debe tener un modulo de almacen de ingresos y salida donde cada habitacion pueda pedir varios productos y en algunos casos poder ser devueltos y registrarlos como venta y a futuro podria generar facturas, boletas y poder anularlas
 
+hay clientes que todavia no van a emitir facturas ni boletas: para ellos el sistema emite notas de venta internas con la serie que elija cada cliente (RC01, TK01, NV01; 4 caracteres, sin empezar con F, B ni numero), con numeracion correlativa, que no se envian a SUNAT. El dia que pasen a facturar solo se les agregan las series F y B
+
 el sistema debe poder tambien brindar servicios con precios o gratis y promociones en algunos casos, despues de que una habitacion es desocupada por un rol esta debe pasar a su limpieza o poder saltarse la limpieza y cuanto tiempo tomo la limpieza del personal
 
 un usuario puede realizar la reserva de una habitacion desde la web con previo pago o pago ralizado y que sea idempotente

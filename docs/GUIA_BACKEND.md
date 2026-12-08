@@ -6974,6 +6974,9 @@ Las reglas que resuelve:
   RUC y SUNAT rechaza el duplicado.
 - El admin recibe acceso a una empresa entera (`id_hotel` vacío, incluye los
   hoteles futuros) y un recepcionista a un solo hotel.
+- Un cliente que todavía no emite facturas ni boletas usa notas de venta
+  (`NV`): misma serie, mismo contador, pero no van a SUNAT. Se explica al
+  final de esta sección.
 
 ```sql
 CREATE TABLE cuenta (
@@ -7017,7 +7020,7 @@ CREATE TABLE usuario_acceso (
 CREATE TABLE serie (
     id               integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_empresa       integer NOT NULL REFERENCES empresa (id),
-    tipo_comprobante char(2) NOT NULL,     -- 01 factura, 03 boleta, 07 crédito, 08 débito
+    tipo_comprobante char(2) NOT NULL,     -- 01 factura, 03 boleta, 07 crédito, 08 débito, NV nota de venta (interna)
     serie            char(4) NOT NULL,
     ultimo_numero    integer NOT NULL DEFAULT 0 CHECK (ultimo_numero >= 0),
     activo           boolean NOT NULL DEFAULT true,
@@ -7025,7 +7028,8 @@ CREATE TABLE serie (
     UNIQUE (id, id_empresa),
     CHECK ((tipo_comprobante = '01' AND serie ~ '^F[A-Z0-9]{3}$')
         OR (tipo_comprobante = '03' AND serie ~ '^B[A-Z0-9]{3}$')
-        OR (tipo_comprobante IN ('07', '08') AND serie ~ '^[FB][A-Z0-9]{3}$'))
+        OR (tipo_comprobante IN ('07', '08') AND serie ~ '^[FB][A-Z0-9]{3}$')
+        OR (tipo_comprobante = 'NV' AND serie ~ '^[AC-EG-Z][A-Z0-9]{3}$'))
 );
 CREATE TABLE serie_hotel (
     id_serie   integer NOT NULL,
@@ -7081,3 +7085,97 @@ Probado en PostgreSQL 18:
 
 En SQL Server no existe `NULLS NOT DISTINCT`: un `UNIQUE` normal ya trata
 los vacíos como iguales.
+
+#### Notas de venta: documentos internos que no van a SUNAT
+
+Hay clientes que todavía no quieren emitir facturas ni boletas electrónicas
+y solo necesitan un documento interno. Para ellos está el tipo `NV` (nota de
+venta). No hace falta otra tabla: una nota de venta también necesita serie,
+número correlativo sin repetir y saber de qué hotel salió, y eso ya lo
+resuelven `serie`, `serie_hotel` y `comprobante`.
+
+Lo único que cambia:
+
+- **El tipo `NV` en el `CHECK` de `serie`.** El tipo es un código interno:
+  le dice al sistema "documento interno, no va a SUNAT" y no se imprime. La
+  serie sí se imprime (`RC01-25`) y cada cliente elige la suya: `RC01`,
+  `TK01`, `NV01`, la que quiera, sin tocar la base ni el código. La regla
+  es 4 caracteres en mayúscula, letras o números, que no empiecen con F ni
+  con B (se confundiría con una factura o boleta electrónica) ni con un
+  número (se confundiría con una boleta física, que usa series numéricas
+  como `0001`):
+
+  ```sql
+  OR (tipo_comprobante = 'NV' AND serie ~ '^[AC-EG-Z][A-Z0-9]{3}$')
+  ```
+
+  `[AC-EG-Z]` es "cualquier letra menos B y F": A, C a E, G a Z.
+- **El envío a SUNAT la ignora.** El job que arma el XML y lo envía filtra
+  por tipo, así que la nota de venta se guarda, se imprime y ahí termina:
+
+  ```sql
+  WHERE s.tipo_comprobante IN ('01', '03', '07', '08')
+  ```
+
+  Es una lista de los tipos que sí van, no una lista de los que no van. Si
+  mañana se agrega otro tipo interno, tampoco se envía por error.
+
+Ejemplo con un cliente que emite facturas en un hotel y recibos internos
+(serie `RC01`) en los dos:
+
+| serie (id) | tipo | serie | hoteles (`serie_hotel`) | ultimo_numero |
+|---|---|---|---|---|
+| 7 | 01 | F001 | Miraflores | 3 |
+| 8 | NV | RC01 | Miraflores y Centro | 2 |
+
+| comprobante | hotel | ¿va a SUNAT? |
+|---|---|---|
+| F001-3 | Miraflores | Sí |
+| RC01-1 | Centro | No |
+| RC01-2 | Miraflores | No |
+
+Otro cliente puede tener también su `RC01`, o usar `TK01`: el `UNIQUE
+(id_empresa, tipo_comprobante, serie)` es por RUC.
+
+Un cliente que solo usa notas de venta igual registra su empresa con RUC:
+la serie cuelga de `empresa` y el día que pase a facturar, solo se le
+agregan las series F y B. Sus notas de venta anteriores siguen ahí con su
+numeración.
+
+Probado en PostgreSQL 18:
+
+| Prueba | Resultado |
+|---|---|
+| Tipo `NV` con series `RC01`, `NV01`, `TK25` | Aceptadas |
+| Tipo `NV` con serie `F001` o `B001` | Rechazado (`CHECK`) |
+| Tipo `NV` con serie `0001`, `rc01` o `RC1` | Rechazado (`CHECK`) |
+| Factura (`01`) o boleta (`03`) con serie `RC01` | Rechazado (`CHECK`) |
+| `RC01` dos veces en el mismo RUC | Rechazado (`UNIQUE`); en otro RUC se acepta |
+| Sacar número de `RC01` | El mismo `UPDATE ... RETURNING` de las facturas |
+| Consulta del envío a SUNAT | Solo devuelve la `F001`, no las series internas |
+
+Una nota de venta **no es un comprobante de pago**. Si el hotel cobra una
+noche, un consumo o un adelanto, el Reglamento de Comprobantes de Pago pide
+boleta o factura, y no entregarla es una infracción (artículo 174 del Código
+Tributario). Que el sistema permita notas de venta no cambia eso: es una
+decisión del cliente con su contador. El sistema imprime en cada nota de
+venta "Documento interno, no válido como comprobante de pago" para que nadie
+la tome por una boleta.
+
+<details>
+<summary>Preguntas de entrevista</summary>
+
+1. **¿Por qué la nota de venta usa las mismas tablas que la factura y no
+   una tabla aparte?** Porque las reglas son las mismas: serie del RUC,
+   número correlativo sin repetir sacado en la misma transacción, serie
+   compartida entre hoteles. Una tabla aparte duplicaría el contador, las FK
+   y los reportes de ventas, que tendrían que unir las dos.
+2. **¿Por qué el envío filtra por los tipos que sí van y no por los que no
+   van (`<> 'NV'`)?** Lista blanca: un tipo nuevo que nadie pensó queda
+   fuera por defecto. Con lista negra, se enviaría a SUNAT hasta que alguien
+   se acuerde de excluirlo.
+3. **¿Qué valida el `CHECK` que no valida el código C#?** Lo mismo, pero en
+   la base no se puede saltar: un script, una migración de datos o un bug en
+   otro caso de uso tampoco logran guardar una `F001` como nota de venta.
+
+</details>
