@@ -5,12 +5,12 @@ Un catálogo simple es una tabla con estas columnas y nada más:
 | Columna | Tipo | Nota |
 |---|---|---|
 | `id` | int, identidad | |
-| `codigo` | texto 20 | Único por empresa (o único en toda la tabla si es global) |
+| `codigo` | texto 20 | Único por cuenta (o único en toda la tabla si es global) |
 | `descripcion` | texto 100 | Lo que ve el usuario |
 | `activo` | bool | Falso: no sale en los combos, pero sigue en los registros viejos |
 | `eliminado` | bool | Borrado lógico, se puede restablecer |
 | `usuario_crea`, `fecha_crea`, `usuario_edita`, `fecha_edita` | | Los llena el interceptor de auditoría |
-| `id_empresa` | int, FK | Solo en los catálogos de la empresa |
+| `id_cuenta` | int, FK | Solo en los catálogos de la cuenta |
 
 Todos comparten un solo controller, un solo servicio genérico y una sola
 pantalla en React. Agregar uno nuevo son 4 líneas, y el script
@@ -20,14 +20,14 @@ pantalla en React. Agregar uno nuevo son 4 líneas, y el script
 
 | Caso | Qué es | Ejemplo |
 |---|---|---|
-| Solo código y descripción, cada empresa lo edita | Catálogo de la empresa | Categoría de producto, método de pago |
+| Solo código y descripción, cada cuenta lo edita | Catálogo de la cuenta | Categoría de producto, método de pago |
 | Solo código y descripción, igual para todos, el código lo usa en un `if` o lo pide SUNAT | Catálogo global (semilla por migración, solo lectura) | Tipo de documento de identidad, tipo de movimiento de almacén |
 | Tiene más columnas (precio, capacidad, stock) | Maestro con su propio CRUD | Tipo de habitación, producto, servicio, promoción |
 | Valores fijos que controlan un flujo | `enum` en C#, guardado como texto | Estado de habitación (Libre, Ocupada, EnLimpieza, Mantenimiento), estado de reserva |
 
-La empresa es la dueña de uno o más hoteles. Los catálogos de la empresa se
-comparten entre sus hoteles: la categoría "Bebidas" se crea una vez, no una
-por hotel.
+La cuenta es el cliente: tiene una o más cuentas (RUC) y cada una sus hoteles.
+Los catálogos de la cuenta se comparten entre todos sus hoteles: la categoría
+"Bebidas" se crea una vez, no una por hotel ni por RUC.
 
 ## 2. Catálogos del sistema
 
@@ -45,7 +45,7 @@ editar o eliminar uno responde 403.
 | `Pais` | `pais` | Lista ISO 3166 (unas 250 filas) para la nacionalidad del huésped en el registro de huéspedes | `py -3 scripts/nuevo_catalogo.py Pais "Países" --global` |
 
 El tipo de movimiento es global porque el código decide con su código si el
-stock sube o baja. Si cada empresa pudiera crear uno, el sistema no sabría qué
+stock sube o baja. Si cada cuenta pudiera crear uno, el sistema no sabría qué
 hacer con él.
 
 `Pais` tiene demasiadas filas para escribirlas en `HasData` a mano: cárgalas
@@ -55,9 +55,9 @@ con `migrationBuilder.InsertData` en una migración aparte, o genera las líneas
 El tipo de comprobante (catálogo 01 de SUNAT) se agrega cuando llegue la
 facturación, no antes.
 
-### De la empresa
+### De la cuenta
 
-Cada empresa los crea y edita desde la aplicación.
+Cada cuenta los crea y edita desde la aplicación.
 
 | Clase | Tabla | Ejemplos de filas | Comando |
 |---|---|---|---|
@@ -74,7 +74,7 @@ Cada empresa los crea y edita desde la aplicación.
 ## 3. Código base (se crea una sola vez)
 
 Requisitos de la guía del backend: `EntidadAuditable` con su interceptor,
-`Empresa`, `IAppDbContext`, `IUsuarioActual`, la política de permisos
+`Cuenta`, `IAppDbContext`, `IUsuarioActual`, la política de permisos
 `modulo.accion` y el manejador de errores que convierte un código repetido en
 409 (EntityFramework.Exceptions). Si todavía no existe `EntidadAuditable`, al
 final de esta sección está la versión mínima.
@@ -108,13 +108,13 @@ public abstract class Catalogo : EntidadAuditable
     public void Restablecer() => Eliminado = false;
 }
 
-// Cada empresa edita los suyos desde la aplicación.
-public abstract class CatalogoDeEmpresa : Catalogo
+// Cada cuenta edita los suyos desde la aplicación.
+public abstract class CatalogoDeCuenta : Catalogo
 {
-    public int IdEmpresa { get; set; }
+    public int IdCuenta { get; set; }
 }
 
-// Igual para todas las empresas: se carga por migración y es de solo lectura.
+// Igual para todas las cuentas: se carga por migración y es de solo lectura.
 public abstract class CatalogoGlobal : Catalogo;
 ```
 
@@ -126,8 +126,8 @@ namespace Hoteles.Domain.Catalogos;
 // Globales
 // [nuevo-catalogo-global]
 
-// De la empresa
-// [nuevo-catalogo-empresa]
+// De la cuenta
+// [nuevo-catalogo-cuenta]
 ```
 
 #### backend/Hoteles.Application/Catalogos/CatalogoServicio.cs
@@ -150,64 +150,64 @@ public sealed record CatalogoRequest(
 public interface ICatalogo
 {
     bool SoloLectura { get; }
-    Task<List<CatalogoDto>> Listar(IAppDbContext db, int idEmpresa, bool eliminados, CancellationToken ct);
-    Task<int> Crear(IAppDbContext db, int idEmpresa, CatalogoRequest r, CancellationToken ct);
-    Task<bool> Editar(IAppDbContext db, int idEmpresa, int id, CatalogoRequest r, CancellationToken ct);
-    Task<bool> MarcarEliminado(IAppDbContext db, int idEmpresa, int id, bool eliminado, CancellationToken ct);
+    Task<List<CatalogoDto>> Listar(IAppDbContext db, int idCuenta, bool eliminados, CancellationToken ct);
+    Task<int> Crear(IAppDbContext db, int idCuenta, CatalogoRequest r, CancellationToken ct);
+    Task<bool> Editar(IAppDbContext db, int idCuenta, int id, CatalogoRequest r, CancellationToken ct);
+    Task<bool> MarcarEliminado(IAppDbContext db, int idCuenta, int id, bool eliminado, CancellationToken ct);
 }
 
-// Catálogo global: solo lectura, sin filtro de empresa.
+// Catálogo global: solo lectura, sin filtro de cuenta.
 public class CatalogoServicio<T> : ICatalogo where T : Catalogo, new()
 {
     public virtual bool SoloLectura => true;
-    protected virtual IQueryable<T> DeLaEmpresa(IQueryable<T> q, int idEmpresa) => q;
-    protected virtual void AsignarEmpresa(T entidad, int idEmpresa) { }
+    protected virtual IQueryable<T> DeLaCuenta(IQueryable<T> q, int idCuenta) => q;
+    protected virtual void AsignarCuenta(T entidad, int idCuenta) { }
 
-    public Task<List<CatalogoDto>> Listar(IAppDbContext db, int idEmpresa, bool eliminados, CancellationToken ct) =>
-        DeLaEmpresa(db.Set<T>().AsNoTracking(), idEmpresa)
+    public Task<List<CatalogoDto>> Listar(IAppDbContext db, int idCuenta, bool eliminados, CancellationToken ct) =>
+        DeLaCuenta(db.Set<T>().AsNoTracking(), idCuenta)
             .Where(x => x.Eliminado == eliminados)
             .OrderBy(x => x.Descripcion)
             .Select(x => new CatalogoDto(x.Id, x.Codigo, x.Descripcion, x.Activo, x.Eliminado))
             .ToListAsync(ct);
 
-    public async Task<int> Crear(IAppDbContext db, int idEmpresa, CatalogoRequest r, CancellationToken ct)
+    public async Task<int> Crear(IAppDbContext db, int idCuenta, CatalogoRequest r, CancellationToken ct)
     {
         var entidad = new T();
         entidad.Asignar(r.Codigo, r.Descripcion, r.Activo);
-        AsignarEmpresa(entidad, idEmpresa);
+        AsignarCuenta(entidad, idCuenta);
         db.Set<T>().Add(entidad);
         await db.SaveChangesAsync(ct);
         return entidad.Id;
     }
 
-    public async Task<bool> Editar(IAppDbContext db, int idEmpresa, int id, CatalogoRequest r, CancellationToken ct)
+    public async Task<bool> Editar(IAppDbContext db, int idCuenta, int id, CatalogoRequest r, CancellationToken ct)
     {
-        var entidad = await Buscar(db, idEmpresa, id, ct);
+        var entidad = await Buscar(db, idCuenta, id, ct);
         if (entidad is null) return false;
         entidad.Asignar(r.Codigo, r.Descripcion, r.Activo);
         await db.SaveChangesAsync(ct);
         return true;
     }
 
-    public async Task<bool> MarcarEliminado(IAppDbContext db, int idEmpresa, int id, bool eliminado, CancellationToken ct)
+    public async Task<bool> MarcarEliminado(IAppDbContext db, int idCuenta, int id, bool eliminado, CancellationToken ct)
     {
-        var entidad = await Buscar(db, idEmpresa, id, ct);
+        var entidad = await Buscar(db, idCuenta, id, ct);
         if (entidad is null) return false;
         if (eliminado) entidad.Eliminar(); else entidad.Restablecer();
         await db.SaveChangesAsync(ct);
         return true;
     }
 
-    // El filtro de empresa va aquí: un id de otra empresa responde 404, no 403.
-    private Task<T?> Buscar(IAppDbContext db, int idEmpresa, int id, CancellationToken ct) =>
-        DeLaEmpresa(db.Set<T>(), idEmpresa).FirstOrDefaultAsync(x => x.Id == id, ct);
+    // El filtro de cuenta va aquí: un id de otra cuenta responde 404, no 403.
+    private Task<T?> Buscar(IAppDbContext db, int idCuenta, int id, CancellationToken ct) =>
+        DeLaCuenta(db.Set<T>(), idCuenta).FirstOrDefaultAsync(x => x.Id == id, ct);
 }
 
-public sealed class CatalogoDeEmpresaServicio<T> : CatalogoServicio<T> where T : CatalogoDeEmpresa, new()
+public sealed class CatalogoDeCuentaServicio<T> : CatalogoServicio<T> where T : CatalogoDeCuenta, new()
 {
     public override bool SoloLectura => false;
-    protected override IQueryable<T> DeLaEmpresa(IQueryable<T> q, int idEmpresa) => q.Where(x => x.IdEmpresa == idEmpresa);
-    protected override void AsignarEmpresa(T entidad, int idEmpresa) => entidad.IdEmpresa = idEmpresa;
+    protected override IQueryable<T> DeLaCuenta(IQueryable<T> q, int idCuenta) => q.Where(x => x.IdCuenta == idCuenta);
+    protected override void AsignarCuenta(T entidad, int idCuenta) => entidad.IdCuenta = idCuenta;
 }
 ```
 
@@ -225,7 +225,7 @@ public static class RegistroCatalogos
     public static readonly IReadOnlyDictionary<string, ICatalogo> Tipos = new Dictionary<string, ICatalogo>
     {
         // [nuevo-catalogo-global]
-        // [nuevo-catalogo-empresa]
+        // [nuevo-catalogo-cuenta]
     };
 }
 ```
@@ -249,7 +249,7 @@ public static class CatalogosModelo
     public static void Configurar(ModelBuilder mb)
     {
         // [nuevo-catalogo-global]
-        // [nuevo-catalogo-empresa]
+        // [nuevo-catalogo-cuenta]
     }
 
     private static void Global<T>(ModelBuilder mb, params object[] semilla) where T : CatalogoGlobal
@@ -259,11 +259,11 @@ public static class CatalogosModelo
         e.HasData(semilla);
     }
 
-    private static void DeEmpresa<T>(ModelBuilder mb) where T : CatalogoDeEmpresa
+    private static void DeCuenta<T>(ModelBuilder mb) where T : CatalogoDeCuenta
     {
         var e = Base<T>(mb);
-        e.HasIndex(x => new { x.IdEmpresa, x.Codigo }).IsUnique();
-        e.HasOne<Empresa>().WithMany().HasForeignKey(x => x.IdEmpresa).OnDelete(DeleteBehavior.Restrict);
+        e.HasIndex(x => new { x.IdCuenta, x.Codigo }).IsUnique();
+        e.HasOne<Cuenta>().WithMany().HasForeignKey(x => x.IdCuenta).OnDelete(DeleteBehavior.Restrict);
     }
 
     private static EntityTypeBuilder<T> Base<T>(ModelBuilder mb) where T : Catalogo
@@ -313,35 +313,35 @@ public sealed class CatalogosController(IAppDbContext db, IUsuarioActual usuario
     [HttpGet]
     public async Task<IActionResult> Listar(string tipo, bool eliminados, CancellationToken ct) =>
         RegistroCatalogos.Tipos.TryGetValue(tipo, out var c)
-            ? Ok(await c.Listar(db, usuario.IdEmpresa, eliminados, ct))
+            ? Ok(await c.Listar(db, usuario.IdCuenta, eliminados, ct))
             : NotFound();
 
     [HttpPost, Authorize(Policy = "catalogos.crear")]
     public async Task<IActionResult> Crear(string tipo, CatalogoRequest r, CancellationToken ct)
     {
         var (c, error) = Editable(tipo);
-        return error ?? Ok(new { id = await c!.Crear(db, usuario.IdEmpresa, r, ct) });
+        return error ?? Ok(new { id = await c!.Crear(db, usuario.IdCuenta, r, ct) });
     }
 
     [HttpPut("{id:int}"), Authorize(Policy = "catalogos.editar")]
     public async Task<IActionResult> Editar(string tipo, int id, CatalogoRequest r, CancellationToken ct)
     {
         var (c, error) = Editable(tipo);
-        return error ?? Resultado(await c!.Editar(db, usuario.IdEmpresa, id, r, ct));
+        return error ?? Resultado(await c!.Editar(db, usuario.IdCuenta, id, r, ct));
     }
 
     [HttpDelete("{id:int}"), Authorize(Policy = "catalogos.eliminar")]
     public async Task<IActionResult> Eliminar(string tipo, int id, CancellationToken ct)
     {
         var (c, error) = Editable(tipo);
-        return error ?? Resultado(await c!.MarcarEliminado(db, usuario.IdEmpresa, id, true, ct));
+        return error ?? Resultado(await c!.MarcarEliminado(db, usuario.IdCuenta, id, true, ct));
     }
 
     [HttpPost("{id:int}/restablecer"), Authorize(Policy = "catalogos.restablecer")]
     public async Task<IActionResult> Restablecer(string tipo, int id, CancellationToken ct)
     {
         var (c, error) = Editable(tipo);
-        return error ?? Resultado(await c!.MarcarEliminado(db, usuario.IdEmpresa, id, false, ct));
+        return error ?? Resultado(await c!.MarcarEliminado(db, usuario.IdCuenta, id, false, ct));
     }
 
     private (ICatalogo? catalogo, IActionResult? error) Editable(string tipo) =>
@@ -531,9 +531,9 @@ nada.
 
 | Archivo | Línea que agrega |
 |---|---|
-| `Catalogos.cs` (Domain) | `public sealed class MetodoPago : CatalogoDeEmpresa;` |
-| `RegistroCatalogos.cs` (Application) | `["metodo-pago"] = new CatalogoDeEmpresaServicio<MetodoPago>(),` |
-| `CatalogosModelo.cs` (Infrastructure) | `DeEmpresa<MetodoPago>(mb);` |
+| `Catalogos.cs` (Domain) | `public sealed class MetodoPago : CatalogoDeCuenta;` |
+| `RegistroCatalogos.cs` (Application) | `["metodo-pago"] = new CatalogoDeCuentaServicio<MetodoPago>(),` |
+| `CatalogosModelo.cs` (Infrastructure) | `DeCuenta<MetodoPago>(mb);` |
 | `catalogos.ts` (frontend) | `{ ruta: 'metodo-pago', titulo: 'Métodos de pago', global: false },` |
 
 Después, a mano:
@@ -544,7 +544,7 @@ Después, a mano:
 2. En la Consola del Administrador de paquetes, con el proyecto de migraciones
    del motor en uso como predeterminado: `Add-Migration Catalogo_MetodoPago` y
    `Update-Database`. Revisa en la migración que salgan la tabla, el índice
-   único y, si es de la empresa, la FK a `empresa`.
+   único y, si es de la cuenta, la FK a `cuenta`.
 3. Si cambias de motor, repite el `Add-Migration` en el proyecto de
    migraciones del otro motor.
 
@@ -562,7 +562,7 @@ Las mismas 4 líneas de la tabla de arriba, cada una encima de su marca
 |---|---|---|---|
 | GET | `/api/catalogos/{tipo}?eliminados=false` | Solo sesión | 200 con la lista |
 | POST | `/api/catalogos/{tipo}` | `catalogos.crear` | 200 `{ id }`; 400 si falta código o descripción; 409 si el código ya existe |
-| PUT | `/api/catalogos/{tipo}/{id}` | `catalogos.editar` | 204; 404 si no existe o es de otra empresa |
+| PUT | `/api/catalogos/{tipo}/{id}` | `catalogos.editar` | 204; 404 si no existe o es de otra cuenta |
 | DELETE | `/api/catalogos/{tipo}/{id}` | `catalogos.eliminar` | 204 (borrado lógico) |
 | POST | `/api/catalogos/{tipo}/{id}/restablecer` | `catalogos.restablecer` | 204 |
 
@@ -577,10 +577,10 @@ intenta crearlo otra vez, recibe 409: debe restablecerlo, no duplicarlo.
 
 ## 6. Cómo probarlo
 
-1. Con un usuario de la empresa 1, crear `BEB` Bebidas en
+1. Con un usuario de la cuenta 1, crear `BEB` Bebidas en
    `categoria-producto`: 200.
 2. Crear otra vez `BEB`: 409.
-3. Con un usuario de la empresa 2, listar `categoria-producto`: no ve `BEB`.
+3. Con un usuario de la cuenta 2, listar `categoria-producto`: no ve `BEB`.
    Editar el id de `BEB`: 404.
 4. Eliminar `BEB`: ya no sale en la lista. Con `?eliminados=true` sí sale.
    Restablecer: vuelve.

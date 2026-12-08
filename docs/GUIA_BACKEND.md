@@ -75,9 +75,10 @@ hoteles/                                   un repositorio de Git propio
         EntidadAuditable.cs                (fase 4)
         Texto.cs                           limpia caracteres ocultos (fase 4)
         ReglaException.cs                  regla del negocio no cumplida (fase 4)
-        IPerteneceAEmpresa.cs              entidades filtradas por empresa (fase 10)
+        IPerteneceACuenta.cs               entidades filtradas por cuenta (fase 10)
       Empresas/
-        Empresa.cs                         (fase 4)
+        Cuenta.cs                          el cliente que contrata (fase 4)
+        Empresa.cs                         un RUC de la cuenta (fase 4)
         Hotel.cs                           (fase 4)
       Catalogos/
         Catalogo.cs                        (GUIA_CATALOGOS)
@@ -115,17 +116,18 @@ hoteles/                                   un repositorio de Git propio
         EditarPermisosRol.cs               guarda y borra esa caché
         IniciarSesion.cs
       Sistema/                             solo lectura, para el superadministrador (después)
-        ResumenSesiones.cs                 ingresos y salidas por empresa
+        ResumenSesiones.cs                 ingresos y salidas por cuenta
       Habitaciones/  Almacen/  Ventas/  Limpieza/  Kpi/   (después)
 
     Hoteles.Infrastructure/                (fase 1)
       DependencyInjection.cs               (fase 6)
       Datos/
-        AppDbContext.cs                    (fase 5; filtro por empresa en la fase 10)
+        AppDbContext.cs                    (fase 5; filtro por cuenta en la fase 10)
         DatosDemo.cs                       datos de prueba, solo en Development (fase 7)
         DatosIniciales.cs                  comando crear-superadmin (fase 7, cuando exista Usuario)
         CatalogosModelo.cs                 (GUIA_CATALOGOS)
         Configuraciones/
+          CuentaConfiguracion.cs           (fase 5)
           EmpresaConfiguracion.cs          (fase 5)
           HotelConfiguracion.cs            (fase 5)
         Auditoria/
@@ -213,7 +215,7 @@ un middleware (`UseAuthorization`), y tú solo escribes la regla, en
 `POST /api/reservas`:
 
 1. `UseAuthentication` (middleware de .NET) valida el JWT y llena
-   `User` con sus claims: id del usuario, empresa y rol.
+   `User` con sus claims: id del usuario, cuenta y rol.
 2. `UseAuthorization` (middleware de .NET) ve que el endpoint tiene
    `[Authorize(Policy = "reservas.crear")]`.
 3. `PermisoPolicyProvider` convierte ese texto en un `PermisoRequisito`
@@ -278,7 +280,7 @@ para un problema distinto.
 | Clean Architecture | Capas Domain, Application, Infrastructure y Api, con las dependencias apuntando hacia el dominio. | Las reglas pueden cambiar de base de datos (PostgreSQL o SQL Server) y de framework sin tocar el negocio. El dominio se prueba solo, sin base ni HTTP. |
 | Vertical slice | Dentro de Application, un archivo por caso de uso (`RegistrarReserva.cs`, `CancelarReserva.cs`), no un `ReservaService` con 40 métodos. | Un cambio toca un archivo. En zenda-backend los servicios por entidad crecieron hasta mezclar todo; esto lo evita. |
 | CQRS ligero | Las lecturas (listados, KPI, reportes) van separadas de las escrituras (comandos con reglas). La misma base para las dos. | Las lecturas se optimizan solas (`AsNoTracking`, proyecciones, SQL propio con `SqlQuery` en reportes, fase 11) sin arriesgar las reglas de las escrituras. No es CQRS con dos bases ni con eventos: eso sería exagerado aquí. |
-| Multiempresa por columna | Una sola base; las tablas de cada empresa llevan `id_empresa` y las operativas `id_hotel`, y las consultas filtran por ellas. | Un administrador maneja varios hoteles. Una base por empresa multiplicaría las migraciones y los respaldos. |
+| Multicliente por columna | Una sola base; las tablas de cada cliente llevan `id_cuenta` y las operativas `id_hotel`, y las consultas filtran por ellas. Una cuenta tiene una o más empresas (RUC) y cada empresa sus hoteles. | Un dueño puede tener hoteles con RUC distintos y verlos juntos. Una base por cliente multiplicaría las migraciones y los respaldos. |
 
 Onion y Hexagonal (puertos y adaptadores) son la misma idea con otros
 nombres: el centro no depende de los bordes. Aquí se usa la forma de Clean
@@ -297,7 +299,7 @@ aparecen.
 | Unit of Work | `DbContext` y `SaveChangesAsync` (fase 5) | Una venta, su detalle y la salida de stock se guardan juntos o no se guarda nada. EF Core ya lo trae. |
 | Repository (solo donde hace falta) | Stock y reservas, en partes siguientes | `DbContext` ya es un repositorio. Se escribe uno propio solo para operaciones delicadas que se repiten, como descontar stock con un UPDATE condicional. Un repositorio genérico encima de EF Core solo duplica código. |
 | Modelo de dominio rico | `Empresa`, `Hotel` (fase 4); después `Reserva.Cancelar()` | La entidad protege sus datos y valida al cambiar. Es imposible crear una empresa con un RUC de 8 dígitos. |
-| Template Method | `CatalogoServicio<T>` (GUIA_CATALOGOS) | El algoritmo del CRUD es uno solo; la versión de empresa sobrescribe dos pasos (filtrar y asignar empresa). |
+| Template Method | `CatalogoServicio<T>` (GUIA_CATALOGOS) | El algoritmo del CRUD es uno solo; la versión de la cuenta sobrescribe dos pasos (filtrar y asignar la cuenta). |
 | Registro con lista blanca | `RegistroCatalogos` (GUIA_CATALOGOS) | La URL elige el catálogo, pero solo entre los registrados: el texto de la URL nunca llega a la base. |
 | Interceptor | Auditoría en EF Core (fase 10), consultas lentas (fase 11) | Llena `usuario_crea` y `fecha_edita` en un solo lugar, sin repetirlo en cada caso de uso. |
 | Result | Errores de negocio, en partes siguientes | "Habitación ocupada" es un resultado esperado, no una excepción. Las excepciones quedan para lo que de verdad falla. |
@@ -329,7 +331,7 @@ es lo que EF Core resuelve, igual en PostgreSQL y SQL Server:
 | 40 líneas de `reader.IsDBNull(...)` por consulta | Un `Select` a un DTO | Fase 8 |
 | Un SP por consulta, en T-SQL | LINQ que cada proveedor traduce a su SQL | Fase 8 |
 | `ApplyAsync` de auditoría en cada método | Un interceptor en `SaveChanges` | Fase 10 |
-| La empresa filtrada a mano en cada consulta | Filtro global con `HasQueryFilter` | Fase 10 |
+| La cuenta filtrada a mano en cada consulta | Filtro global con `HasQueryFilter` | Fase 10 |
 | Transacción abierta a mano en cada método | `SaveChanges` guarda todo en una transacción | Fase 5 |
 | Scripts `update-AAAA-MM-DD.sql` sueltos | Migraciones versionadas, una carpeta por motor | Fase 7 |
 | Duplicado o FK como texto de error | `UniqueConstraintException` y `ReferenceConstraintException`, 409 | Fase 10 |
@@ -366,7 +368,7 @@ con Dapper 2.1 y NPoco 6.5 en PostgreSQL 18:
 | Paginación | SQL por motor | `db.Page<T>()` |
 | Auditoría | A mano en cada INSERT y UPDATE | Tiene `IDataInterceptor` (probado: llenó los campos solo), pero `Update` escribe todas las columnas: un `UsuarioCrea = 999` se grabó |
 | Historial antes y después | A mano | A mano: no hay seguimiento de cambios |
-| Filtro por empresa | `WHERE` en cada consulta | Igual |
+| Filtro por cuenta | `WHERE` en cada consulta | Igual |
 | Migraciones | DbUp o FluentMigrator | Igual |
 
 Las dos crean entidades con constructor privado y `private set`, así que
@@ -1484,12 +1486,22 @@ Listo cuando: compila y cada proyecto tiene solo sus paquetes.
 
 ## Fase 4. Las primeras entidades (Domain)
 
-> Pendiente: el diseño de `cuenta` e `id_cuenta` para clientes con varios
-> RUC (al final de la guía) cambiaría estas entidades. Decídelo antes de la
-> fase 7.
+Cuenta, empresa y hotel son la base de todo:
 
-Empresa y hotel son la base de todo: una empresa es dueña de uno o más hoteles
-y todo lo demás (habitaciones, reservas, almacén) cuelga de un hotel.
+```text
+cuenta (el cliente que contrata el sistema: el señor Pérez)
+  ├── empresa Inversiones Pérez SAC (RUC 20...) ── hotel Miraflores, hotel Barranco
+  └── empresa Turismo Andino EIRL (RUC 20...)   ── hotel Cusco
+```
+
+| Entidad | Qué es | Por qué existe |
+|---|---|---|
+| `Cuenta` | Tu cliente. Sus usuarios y roles son de la cuenta | Un dueño con hoteles de RUC distintos los ve y administra juntos, con un solo login |
+| `Empresa` | Un RUC de la cuenta | Los comprobantes y las series (F001) son de cada RUC, como pide SUNAT |
+| `Hotel` | Un establecimiento de una empresa | Todo lo demás (habitaciones, reservas, almacén) cuelga de un hotel |
+
+Lo que separa a un cliente de otro es la cuenta: cada tabla de negocio lleva
+`id_cuenta`, y en la fase 10 EF Core filtra por ella en cada consulta.
 
 Crea las carpetas con clic derecho en el proyecto, Agregar, Nueva carpeta. Los
 archivos con clic derecho en la carpeta, Agregar, Clase.
@@ -1669,6 +1681,32 @@ carácter oculto.
 Esto no es sanitizar por seguridad (eso se explica en la fase 8): es
 normalizar, para que los datos se puedan comparar y buscar.
 
+#### Hoteles.Domain/Empresas/Cuenta.cs
+
+```csharp
+using Hoteles.Domain.Comun;
+
+namespace Hoteles.Domain.Empresas;
+
+public class Cuenta : EntidadAuditable
+{
+    public int Id { get; private set; }
+    public string Nombre { get; private set; } = "";
+    public bool Activo { get; private set; } = true;
+
+    private Cuenta() { }
+
+    public Cuenta(string nombre)
+    {
+        Nombre = Texto.Obligatorio(nombre);
+    }
+}
+```
+
+`Nombre` es como tú llamas al cliente ("Hoteles Pérez"), no una razón social:
+la razón social es de cada empresa. Va en la misma carpeta `Empresas` porque
+las tres entidades forman un solo módulo.
+
 #### Hoteles.Domain/Empresas/Empresa.cs
 
 ```csharp
@@ -1679,14 +1717,17 @@ namespace Hoteles.Domain.Empresas;
 public class Empresa : EntidadAuditable
 {
     public int Id { get; private set; }
+    public int IdCuenta { get; private set; }
     public string Ruc { get; private set; } = "";
     public string RazonSocial { get; private set; } = "";
     public bool Activo { get; private set; } = true;
 
     private Empresa() { }
 
-    public Empresa(string ruc, string razonSocial)
+    public Empresa(int idCuenta, string ruc, string razonSocial)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idCuenta);
+        IdCuenta = idCuenta;
         Ruc = Texto.Codigo(ruc);
         if (!RucValido(Ruc))
             throw new ReglaException("El RUC no es válido.", nameof(ruc));
@@ -1735,6 +1776,7 @@ namespace Hoteles.Domain.Empresas;
 public class Hotel : EntidadAuditable
 {
     public int Id { get; private set; }
+    public int IdCuenta { get; private set; }
     public int IdEmpresa { get; private set; }
     public string Nombre { get; private set; } = "";
     public string Direccion { get; private set; } = "";
@@ -1742,10 +1784,12 @@ public class Hotel : EntidadAuditable
 
     private Hotel() { }
 
-    public Hotel(int idEmpresa, string nombre, string direccion)
+    public Hotel(Empresa empresa, string nombre, string direccion)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idEmpresa);
-        IdEmpresa = idEmpresa;
+        ArgumentNullException.ThrowIfNull(empresa);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(empresa.Id);
+        IdCuenta = empresa.IdCuenta;
+        IdEmpresa = empresa.Id;
         Nombre = Texto.Obligatorio(nombre);
         Direccion = Texto.Obligatorio(direccion);
     }
@@ -1761,11 +1805,17 @@ Por qué así:
   RUC de 8 dígitos. La regla vive en un solo lugar.
 - En `Hotel`, `Texto.Obligatorio` limpia el nombre y la dirección y lanza
   `ReglaException` si quedan vacíos: es un error de quien llenó el
-  formulario, y la API responderá 400. `ThrowIfNegativeOrZero` rechaza un
-  `idEmpresa` de 0 o negativo con `ArgumentOutOfRangeException`: la empresa
-  sale del token, así que un 0 es un error de programación y debe dar 500.
-  Que la empresa exista no se revisa aquí: necesita la base, va en
-  Application y la llave foránea lo asegura al final.
+  formulario, y la API responderá 400.
+- `Hotel` recibe la `Empresa` entera, no dos números sueltos. Así
+  `IdCuenta` e `IdEmpresa` salen del mismo objeto y no pueden quedar
+  cruzados (un hotel de la cuenta 1 con la empresa de la cuenta 2). Además
+  obliga a quien lo crea a leer antes la empresa de la base, y en esa lectura
+  se comprueba que es de su cuenta (fase 8).
+- `ThrowIfNegativeOrZero(empresa.Id)` y `ThrowIfNegativeOrZero(idCuenta)`
+  lanzan `ArgumentOutOfRangeException`: un 0 significa que la empresa
+  todavía no se guardó o que el código se equivocó. Es un error de
+  programación y debe dar 500, no 400. Que la cuenta exista no se revisa
+  aquí: necesita la base, y la llave foránea lo asegura al final.
 - Constructor privado vacío: EF Core lo usa para crear el objeto al leer de la
   base. EF Core puede usar constructores privados; tu código no. Solo lo
   llevan las entidades con un constructor con parámetros: si escribes uno, C#
@@ -1871,6 +1921,7 @@ namespace Hoteles.Application.Comun;
 
 public interface IAppDbContext
 {
+    DbSet<Cuenta> Cuentas { get; }
     DbSet<Empresa> Empresas { get; }
     DbSet<Hotel> Hoteles { get; }
     DbSet<T> Set<T>() where T : class;
@@ -1901,6 +1952,7 @@ namespace Hoteles.Infrastructure.Datos;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IAppDbContext
 {
+    public DbSet<Cuenta> Cuentas => Set<Cuenta>();
     public DbSet<Empresa> Empresas => Set<Empresa>();
     public DbSet<Hotel> Hoteles => Set<Hotel>();
 
@@ -1920,6 +1972,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
   `IEntityTypeConfiguration` en este proyecto. Agregas una tabla nueva sin
   tocar el `DbContext`.
 
+#### Hoteles.Infrastructure/Datos/Configuraciones/CuentaConfiguracion.cs
+
+```csharp
+using Hoteles.Domain.Empresas;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Hoteles.Infrastructure.Datos.Configuraciones;
+
+public sealed class CuentaConfiguracion : IEntityTypeConfiguration<Cuenta>
+{
+    public void Configure(EntityTypeBuilder<Cuenta> builder)
+    {
+        builder.ToTable("cuenta");
+        builder.Property(x => x.Nombre).HasMaxLength(150);
+    }
+}
+```
+
 #### Hoteles.Infrastructure/Datos/Configuraciones/EmpresaConfiguracion.cs
 
 ```csharp
@@ -1937,6 +2008,8 @@ public sealed class EmpresaConfiguracion : IEntityTypeConfiguration<Empresa>
         builder.Property(x => x.Ruc).HasMaxLength(11).IsFixedLength();
         builder.Property(x => x.RazonSocial).HasMaxLength(200);
         builder.HasIndex(x => x.Ruc).IsUnique();
+        builder.HasOne<Cuenta>().WithMany().HasForeignKey(x => x.IdCuenta).OnDelete(DeleteBehavior.Restrict);
+        builder.HasAlternateKey(x => new { x.Id, x.IdCuenta });
     }
 }
 ```
@@ -1957,8 +2030,11 @@ public sealed class HotelConfiguracion : IEntityTypeConfiguration<Hotel>
         builder.ToTable("hotel");
         builder.Property(x => x.Nombre).HasMaxLength(150);
         builder.Property(x => x.Direccion).HasMaxLength(250);
-        builder.HasOne<Empresa>().WithMany().HasForeignKey(x => x.IdEmpresa).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.IdEmpresa, x.Nombre }).IsUnique();
+        builder.HasOne<Empresa>().WithMany()
+            .HasForeignKey(x => new { x.IdEmpresa, x.IdCuenta })
+            .HasPrincipalKey(x => new { x.Id, x.IdCuenta })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.IdCuenta, x.Nombre }).IsUnique();
     }
 }
 ```
@@ -1974,6 +2050,36 @@ Por qué:
   no lo garantiza.
 - `OnDelete(DeleteBehavior.Restrict)`: no se puede borrar una empresa que
   tiene hoteles. Sin esto, EF Core borraría los hoteles en cascada.
+- El RUC es único en toda la tabla, no por cuenta: un RUC es una sola
+  persona ante SUNAT. Si dos cuentas lo registraran, emitirían dos
+  `F001-1` del mismo RUC y SUNAT rechazaría el segundo.
+- El nombre del hotel es único por cuenta: el dueño ve todos sus hoteles en
+  una sola lista, y dos "Hotel Centro" en ella confunden aunque sean de RUC
+  distintos.
+
+##### La llave foránea compuesta de hotel
+
+Un hotel guarda `id_cuenta` y también `id_empresa`. Con dos llaves foráneas
+simples (hotel a cuenta y hotel a empresa), la base aceptaría un hotel con
+`id_cuenta = 1` y la empresa de la cuenta 2: el filtro de la cuenta 1 lo
+mostraría, pero facturaría con el RUC de otro cliente. La llave compuesta lo
+impide:
+
+| Código | SQL que genera | Qué asegura |
+|---|---|---|
+| `HasAlternateKey(x => new { x.Id, x.IdCuenta })` en empresa | `UNIQUE (id, id_cuenta)` | Que el par exista como algo a lo que se puede apuntar. `id` ya es único, así que el par también lo es; la restricción solo hace falta para la FK |
+| `HasForeignKey(x => new { x.IdEmpresa, x.IdCuenta })` con `HasPrincipalKey(x => new { x.Id, x.IdCuenta })` | `FOREIGN KEY (id_empresa, id_cuenta) REFERENCES empresa (id, id_cuenta)` | Que la empresa del hotel sea de la misma cuenta que el hotel |
+
+Probado con .NET 11, EF Core 11, PostgreSQL 18 y SQL Server Express: la
+primera migración crea `ak_empresa_id_id_cuenta` y
+`fk_hotel_empresa_id_empresa_id_cuenta` en los dos motores, y un `INSERT` de
+un hotel con `id_cuenta = 1` y la empresa de la cuenta 2 se rechaza por esa
+FK.
+
+No hace falta una tercera FK de hotel a cuenta: la compuesta ya obliga a que
+`id_cuenta` sea el de una empresa, y la empresa apunta a una cuenta que
+existe. El mismo patrón se repite en cada tabla que guarde dos niveles
+(usuario y rol, serie y hotel).
 
 Listo cuando: compila.
 
@@ -1993,6 +2099,14 @@ Listo cuando: compila.
 4. ¿Qué es un constructor primario?
    Desde C# 12, los parámetros del constructor van junto al nombre de la clase
    y están disponibles en todo su cuerpo.
+5. ¿Qué es una clave alternativa (alternate key)?
+   Una columna o grupo de columnas única, distinta de la clave primaria, a la
+   que otra tabla puede apuntar con una llave foránea. En EF Core se declara
+   con `HasAlternateKey` y genera un `UNIQUE`.
+6. ¿Para qué sirve una llave foránea compuesta como `(id_empresa, id_cuenta)`?
+   Para que la base rechace datos cruzados entre clientes, aunque el código se
+   equivoque: un hotel no puede tener la cuenta de un cliente y la empresa de
+   otro.
 
 </details>
 
@@ -2463,7 +2577,7 @@ autorización necesita saber quién es".
 
 | Pieza | Qué es |
 |---|---|
-| Claim | Un dato sobre el usuario dentro del token: `sub` (su id), `rol`, `id_empresa`. |
+| Claim | Un dato sobre el usuario dentro del token: `sub` (su id), `rol`, `cta` (su cuenta). |
 | `ClaimsIdentity` | Un conjunto de claims validado por un esquema. `IsAuthenticated` es true si vino de una credencial válida. |
 | `ClaimsPrincipal` | El usuario de la petición (`HttpContext.User`, o `User` dentro del controller). Puede tener varias identidades. |
 | Esquema (scheme) | La forma de autenticar: `JwtBearer`, `Cookies`, OpenID Connect. Cada uno tiene su handler. Puede haber varios en la misma API. |
@@ -2476,10 +2590,10 @@ autorización necesita saber quién es".
 ##### Qué es un claim
 
 Un claim (afirmación) es un dato sobre el usuario que alguien de confianza
-garantiza. Es un par tipo y valor: `sub = 7`, `rol = 2`, `emp = 1`. La
+garantiza. Es un par tipo y valor: `sub = 7`, `rol = 2`, `cta = 1`. La
 comparación clásica es el DNI: el Reniec afirma tu nombre y tu fecha de
 nacimiento, y el banco le cree al documento sin llamar al Reniec. Aquí la API
-afirma "este es el usuario 7, de la empresa 1" al firmar el token, y en cada
+afirma "este es el usuario 7, de la cuenta 1" al firmar el token, y en cada
 petición le cree al token porque la firma es suya.
 
 En .NET un claim es un objeto `Claim` con `Type` (el nombre), `Value` (el
@@ -2493,7 +2607,7 @@ Hay tres clases de claims en un JWT:
 |---|---|---|
 | Registrados | `iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti` | El estándar del JWT (RFC 7519). Las librerías ya los validan. |
 | Públicos | `email`, `name`, `given_name` | Una lista común registrada en IANA, para que distintos sistemas se entiendan. |
-| Privados | `rol`, `emp`, `sid` | Tú, para tu aplicación. Cortos, porque viajan en cada petición. |
+| Privados | `rol`, `cta`, `sid` | Tú, para tu aplicación. Cortos, porque viajan en cada petición. |
 
 Un rol no es algo distinto: es un claim más. `User.IsInRole("2")` solo
 busca un claim cuyo tipo sea el `RoleClaimType` configurado (aquí, `rol`).
@@ -2501,9 +2615,12 @@ Por eso a esto se le llama autorización basada en claims, y la de roles es un
 caso particular.
 
 Un claim solo es confiable porque la firma lo protege. La regla que sale de
-ahí: la empresa, el usuario y el rol se leen del token, nunca del cuerpo de
-la petición. Si `POST /api/hoteles` recibiera `idEmpresa` en el JSON,
-cualquiera podría crear hoteles en una empresa ajena cambiando un número.
+ahí: la cuenta, el usuario y el rol se leen del token, nunca del cuerpo de
+la petición. Si `POST /api/hoteles` recibiera `idCuenta` en el JSON,
+cualquiera podría crear hoteles en la cuenta de otro cliente cambiando un
+número. Otros ids sí pueden llegar en el JSON (el `idEmpresa` con el que se
+crea un hotel), pero solo se aceptan después de comprobar en la base que son
+de la cuenta del token (fase 8).
 
 Para no leer claims sueltos por todo el código, Application define qué
 necesita saber del usuario y Api lo implementa leyendo los claims:
@@ -2517,7 +2634,7 @@ public interface IUsuarioActual
 {
     int Id { get; }
     int IdRol { get; }
-    int IdEmpresa { get; }
+    int IdCuenta { get; }
 }
 ```
 
@@ -2537,7 +2654,7 @@ public sealed class UsuarioActual(IHttpContextAccessor accesor) : IUsuarioActual
 
     public int Id => LeerEntero("sub");
     public int IdRol => LeerEntero("rol");
-    public int IdEmpresa => LeerEntero("emp");
+    public int IdCuenta => LeerEntero("cta");
 
     private int LeerEntero(string claim) =>
         int.Parse(Usuario.FindFirstValue(claim)
@@ -2554,10 +2671,10 @@ builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 ```
 
 > Todavía no lo agregues. Esta sección explica cómo funciona; no es un paso
-> de la fase 6. `UsuarioActual` lee los claims `sub`, `rol` y `emp` del token,
-> y aún no hay login ni JWT: cualquier consulta que pida la empresa fallaría
-> con "El token no trae el claim emp". En la fase 6, `Program.cs` queda como
-> el del paso 2. En la fase 8 se registra `UsuarioDesarrollo` (empresa fija,
+> de la fase 6. `UsuarioActual` lee los claims `sub`, `rol` y `cta` del token,
+> y aún no hay login ni JWT: cualquier consulta que pida la cuenta fallaría
+> con "El token no trae el claim cta". En la fase 6, `Program.cs` queda como
+> el del paso 2. En la fase 8 se registra `UsuarioDesarrollo` (cuenta fija,
 > solo en Development), y `UsuarioActual` lo reemplaza cuando se haga la
 > parte de Seguridad. Cuando toque, estas dos líneas van antes de
 > `builder.Build()`, junto a los demás `builder.Services`.
@@ -2565,12 +2682,12 @@ builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 Por qué así:
 
 - Application no sabe de HTTP ni de claims, solo de `IUsuarioActual`. En
-  las pruebas unitarias le pasas uno falso con `IdEmpresa = 1`, sin armar
+  las pruebas unitarias le pasas uno falso con `IdCuenta = 1`, sin armar
   un token.
 - Es el mismo patrón de puertos y adaptadores que `IAppDbContext`: la
   interfaz donde se usa y la implementación en el borde.
 - `FindFirstValue` devuelve el valor del primer claim con ese nombre, o
-  `null` si no está. Que falte `emp` no debería pasar nunca con un token
+  `null` si no está. Que falte `cta` no debería pasar nunca con un token
   firmado por ti, así que es un error, no un caso normal.
 
 Dos cosas más que suelen preguntar:
@@ -2578,8 +2695,8 @@ Dos cosas más que suelen preguntar:
 - `IClaimsTransformation` permite agregar claims después de la
   autenticación, leyéndolos de la base en cada petición. Aquí no se usa: los
   permisos ya se leen con caché en `PermisoHandler`.
-- `[Authorize(Policy = ...)]` con `RequireClaim("emp")` exige que el claim
-  exista; con `RequireClaim("emp", "1")`, además, que tenga ese valor.
+- `[Authorize(Policy = ...)]` con `RequireClaim("cta")` exige que el claim
+  exista; con `RequireClaim("cta", "1")`, además, que tenga ese valor.
 
 ##### Cómo se registra con JWT
 
@@ -2657,13 +2774,14 @@ llamarlos tú deja claro el orden y te permite poner `UseCors` antes.
 | Por autenticación | `[Authorize]` | Basta con estar logueado. |
 | Por rol | `[Authorize(Roles = "admin")]` | Reglas fijas por rol. Aquí casi no sirve, porque los permisos se editan por rol desde la pantalla. |
 | Por política | `[Authorize(Policy = "reservas.crear")]` | Lo que usa este sistema: la política consulta los permisos del rol en la base, con caché. |
-| Por recurso | `await autorizacion.AuthorizeAsync(User, hotel, "MismaEmpresa")` | Cuando la decisión depende del dato: un usuario con permiso para ver hoteles solo puede ver los de su empresa. El atributo no conoce el hotel; el código sí, después de leerlo. |
+| Por recurso | `await autorizacion.AuthorizeAsync(User, hotel, "AccesoAlHotel")` | Cuando la decisión depende del dato: un recepcionista con permiso para ver reservas solo puede ver las de su hotel. El atributo no conoce el hotel; el código sí, después de leerlo. |
 
 En este sistema se combinan dos: la política dice si el rol puede crear
-reservas, y el filtro por `id_empresa` y `id_hotel` (o la autorización por
-recurso) evita que vea los datos de otra empresa. Saltarse la segunda es el
-error número uno de OWASP: Broken Access Control (pedir `/api/hoteles/15` y
-recibir el hotel de otra empresa porque solo se revisó el rol).
+reservas, y el filtro por `id_cuenta` y `id_hotel` (o la autorización por
+recurso) evita que vea los datos de otro cliente o de un hotel que no le
+toca. Saltarse la segunda es el error número uno de OWASP: Broken Access
+Control (pedir `/api/hoteles/15` y recibir el hotel de otro cliente porque
+solo se revisó el rol).
 
 ##### Token de acceso y token de refresco
 
@@ -2853,15 +2971,20 @@ Y lo que guarda cada lado:
 
 ##### Cómo se relacionan las tablas (script de PostgreSQL)
 
-Una empresa tiene roles y usuarios; cada usuario tiene un rol. Cada login
+Una cuenta tiene roles y usuarios; cada usuario tiene un rol. Cada login
 crea una sesión, y cada refresco crea un token de refresco dentro de esa
 sesión:
 
 ```text
-empresa 1 ---- n rol
-empresa 1 ---- n usuario n ---- 1 rol
+cuenta  1 ---- n rol
+cuenta  1 ---- n usuario n ---- 1 rol
 usuario 1 ---- n sesion  1 ---- n token_refresco
 ```
+
+Qué empresas y hoteles de la cuenta puede operar cada usuario (el
+administrador todos, el recepcionista solo el suyo) lo decide la tabla
+`usuario_acceso`, no el token. Su diseño está al final de la guía, en "Varios
+RUC por cliente y series compartidas".
 
 Ana con dos turnos: 2 filas en `sesion`, y en cada una unas 48 filas en
 `token_refresco` si trabaja las 12 horas.
@@ -2873,33 +2996,32 @@ para ver qué debe quedar en la base, y para comparar con lo que genera
 ...) se omiten para que se lean las relaciones.
 
 ```sql
-CREATE TABLE empresa (
-    id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    ruc          char(11)     NOT NULL UNIQUE,
-    razon_social varchar(200) NOT NULL,
-    activo       boolean      NOT NULL DEFAULT true
+CREATE TABLE cuenta (
+    id     integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nombre varchar(150) NOT NULL,
+    activo boolean      NOT NULL DEFAULT true
 );
 
 CREATE TABLE rol (
-    id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    id_empresa integer     NOT NULL REFERENCES empresa (id),
-    nombre     varchar(50) NOT NULL,
-    UNIQUE (id_empresa, nombre),
-    UNIQUE (id, id_empresa)              -- para la FK compuesta de usuario
+    id        integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_cuenta integer     NOT NULL REFERENCES cuenta (id),
+    nombre    varchar(50) NOT NULL,
+    UNIQUE (id_cuenta, nombre),
+    UNIQUE (id, id_cuenta)               -- para la FK compuesta de usuario
 );
 
 CREATE TABLE usuario (
     id              integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    id_empresa      integer      REFERENCES empresa (id),  -- vacía solo en el superadministrador
-    id_rol          integer,                               -- vacía solo en el superadministrador
+    id_cuenta       integer      REFERENCES cuenta (id),  -- vacía solo en el superadministrador
+    id_rol          integer,                              -- vacía solo en el superadministrador
     es_superadmin   boolean      NOT NULL DEFAULT false,
     correo          varchar(150) NOT NULL UNIQUE,
     hash_contrasena varchar(100) NOT NULL,   -- BCrypt, nunca la contraseña
     activo          boolean      NOT NULL DEFAULT true,
-    FOREIGN KEY (id_rol, id_empresa) REFERENCES rol (id, id_empresa),
+    FOREIGN KEY (id_rol, id_cuenta) REFERENCES rol (id, id_cuenta),
     CONSTRAINT ck_usuario_superadmin CHECK (
-           (es_superadmin AND id_empresa IS NULL AND id_rol IS NULL)
-        OR (NOT es_superadmin AND id_empresa IS NOT NULL AND id_rol IS NOT NULL))
+           (es_superadmin AND id_cuenta IS NULL AND id_rol IS NULL)
+        OR (NOT es_superadmin AND id_cuenta IS NOT NULL AND id_rol IS NOT NULL))
 );
 
 CREATE TABLE sesion (
@@ -2937,11 +3059,11 @@ Por qué cada decisión:
 | `revocada_en` en vez de borrar la fila | El logout y la reutilización cierran la sesión, pero la fila queda para auditar quién entró, desde qué IP y por qué se cerró |
 | `hash` es `char(64)` y `UNIQUE` | SHA-256 da 32 bytes, 64 caracteres en hexadecimal. El índice único hace que buscar el token al refrescar sea inmediato |
 | Índice único filtrado `WHERE usado_en IS NULL` | Una sesión no puede tener dos tokens vigentes. Si un error del código intenta crear el segundo, la base lo rechaza |
-| `ON DELETE CASCADE` solo en `token_refresco` | Cuando la limpieza borra una sesión vieja, sus tokens se van con ella. Usuario, rol y empresa no se borran en cascada: borrar un usuario no debe llevarse nada en silencio |
+| `ON DELETE CASCADE` solo en `token_refresco` | Cuando la limpieza borra una sesión vieja, sus tokens se van con ella. Usuario, rol y cuenta no se borran en cascada: borrar un usuario no debe llevarse nada en silencio |
 | Tokens se borran a los 7 días, sesiones a los 12 meses | Los tokens son muchos (unos 48 por turno) y vencida la sesión ya no sirven ni para detectar reutilización. La sesión es una fila por login y es el historial de ingresos y salidas que mira el superadministrador |
-| `id_empresa` e `id_rol` aceptan vacío, con el `CHECK` | Solo el superadministrador las deja vacías. El `CHECK` obliga a que las dos estén llenas o las dos vacías según `es_superadmin` (ver "El superadministrador") |
+| `id_cuenta` e `id_rol` aceptan vacío, con el `CHECK` | Solo el superadministrador las deja vacías. El `CHECK` obliga a que las dos estén llenas o las dos vacías según `es_superadmin` (ver "El superadministrador") |
 | Índices en `id_usuario` e `id_sesion` | PostgreSQL no crea índice en las llaves foráneas por sí solo. Sin ellos, "cerrar todas las sesiones de Ana" o la cascada recorren la tabla entera |
-| FK compuesta `(id_rol, id_empresa)` | La base rechaza un usuario con el rol de otra empresa, aunque el código se equivoque |
+| FK compuesta `(id_rol, id_cuenta)` | La base rechaza un usuario con el rol de otra cuenta, aunque el código se equivoque |
 | `timestamptz` | Guarda el instante exacto. El servidor en UTC y Ana en Lima ven la misma hora sin confusiones |
 
 Lo que hace la API con estas tablas:
@@ -2954,7 +3076,7 @@ INSERT INTO token_refresco (id_sesion, hash, creado_en) VALUES (@sid, @hash_r1, 
 
 -- Refresco: buscar el token por su hash, con su sesión y su usuario
 SELECT t.id, t.usado_en, s.id AS id_sesion, s.expira, s.revocada_en,
-       u.id AS id_usuario, u.id_rol, u.id_empresa, u.activo
+       u.id AS id_usuario, u.id_rol, u.id_cuenta, u.activo
 FROM token_refresco t
 JOIN sesion  s ON s.id = t.id_sesion
 JOIN usuario u ON u.id = s.id_usuario
@@ -2983,14 +3105,14 @@ Probado en PostgreSQL 18 con las filas de las 08:31:
 
 | Prueba | Resultado |
 |---|---|
-| Buscar R3 por su hash | Trae el token, la sesión (vence 20:00) y el usuario con su rol y empresa |
+| Buscar R3 por su hash | Trae el token, la sesión (vence 20:00) y el usuario con su rol y cuenta |
 | Crear un segundo token vigente en la misma sesión | Error: viola `ux_token_refresco_vigente` |
 | Dos pestañas marcan R3 como usado a la vez | La primera actualiza 1 fila, la segunda 0 |
-| Usuario de la empresa 2 con el rol de la empresa 1 | Error: viola la llave foránea compuesta |
+| Usuario de la cuenta 2 con el rol de la cuenta 1 | Error: viola la llave foránea compuesta |
 | Reutilización de R1 | La sesión queda con `revocada_en` y motivo `reutilizacion` |
 | Borrar la sesión vencida | Sus tres tokens se borran con ella |
-| Superadministrador sin empresa ni rol | Se guarda |
-| Superadministrador con empresa, o usuario normal sin rol | Error: viola `ck_usuario_superadmin` |
+| Superadministrador sin cuenta ni rol | Se guarda |
+| Superadministrador con cuenta, o usuario normal sin rol | Error: viola `ck_usuario_superadmin` |
 
 En SQL Server cambian los tipos: `uniqueidentifier` en vez de `uuid`,
 `datetimeoffset` en vez de `timestamptz`, `bit` en vez de `boolean` e
@@ -3043,10 +3165,10 @@ a la base:
 | `exp` (vence) | `1796517353` | Hasta cuándo vale: `iat` + 900 segundos |
 | `sub` (sujeto) | `"7"` | Id del usuario: lo usan la auditoría (`usuario_crea`) e `IUsuarioActual` |
 | `rol` | `"2"` | Id del rol, para buscar sus permisos. Es el id y no el nombre porque los roles se crean y renombran desde la pantalla |
-| `emp` | `"1"` | Id de la empresa, para el filtro multiempresa de cada consulta |
+| `cta` | `"1"` | Id de la cuenta, para el filtro por cliente de cada consulta |
 | `sid` (sesión) | `"b5ca795c-..."` | Id de la sesión: une el token de acceso con su sesión, para cerrarla o revisarla |
 | `jti` (id del token) | `"284f4693-..."` | Id único de este token, por si algún día hace falta una lista de tokens revocados |
-| `amb` (ámbito) | `"sistema"` | Solo en el token del superadministrador, que no lleva `rol` ni `emp`. Lo exige la política `Sistema` |
+| `amb` (ámbito) | `"sistema"` | Solo en el token del superadministrador, que no lleva `rol` ni `cta`. Lo exige la política `Sistema` |
 
 Lo que no lleva, y por qué:
 
@@ -3132,7 +3254,7 @@ public sealed class GeneradorTokens(IOptions<JwtOpciones> opciones)
     private readonly JwtOpciones op = opciones.Value;
 
     // Token de acceso: un JWT firmado que la API valida sola, sin ir a la base.
-    public string CrearTokenAcceso(int idUsuario, int idRol, int idEmpresa, Guid idSesion)
+    public string CrearTokenAcceso(int idUsuario, int idRol, int idCuenta, Guid idSesion)
     {
         var ahora = DateTime.UtcNow;
         var descriptor = new SecurityTokenDescriptor
@@ -3146,7 +3268,7 @@ public sealed class GeneradorTokens(IOptions<JwtOpciones> opciones)
             {
                 ["sub"] = idUsuario.ToString(CultureInfo.InvariantCulture),
                 ["rol"] = idRol.ToString(CultureInfo.InvariantCulture),
-                ["emp"] = idEmpresa.ToString(CultureInfo.InvariantCulture),
+                ["cta"] = idCuenta.ToString(CultureInfo.InvariantCulture),
                 ["sid"] = idSesion.ToString(),
                 ["jti"] = Guid.NewGuid().ToString()
             },
@@ -3270,18 +3392,18 @@ el middleware `UseAuthorization` leyendo los metadatos del endpoint. Por eso
 funciona igual en controllers, minimal APIs (`.RequireAuthorization()`) y hubs
 de SignalR.
 
-##### El superadministrador: supervisar todas las empresas
+##### El superadministrador: supervisar todas las cuentas
 
 Es la persona de sistemas del proveedor (tú) que vigila que todos los
 clientes funcionen bien. No es un administrador con más poder: es otro tipo
 de usuario, que mira desde fuera y no opera.
 
-| | Administrador de empresa | Superadministrador |
+| | Administrador de una cuenta | Superadministrador |
 |---|---|---|
-| Alcance | Su empresa y sus hoteles | Todas las empresas |
-| Qué hace | Todo en su empresa: reservas, ventas, almacén, roles | Solo mira KPI |
+| Alcance | Su cuenta, sus empresas y sus hoteles | Todas las cuentas |
+| Qué hace | Todo en su cuenta: reservas, ventas, almacén, roles | Solo mira KPI |
 | Cómo se autoriza | Permisos de su rol en `rol_permiso`, editables | Política fija `Sistema`, no se edita desde ninguna pantalla |
-| Qué datos ve | Todo el detalle de su empresa | Totales por empresa y hotel, y el detalle de las sesiones (quién entró, cuándo, desde qué IP, cómo salió) |
+| Qué datos ve | Todo el detalle de su cuenta | Totales por cuenta y hotel, y el detalle de las sesiones (quién entró, cuándo, desde qué IP, cómo salió) |
 | Cómo se crea | Desde la pantalla de usuarios | Sin endpoint: con un INSERT en el servidor |
 
 Las cuatro reglas, y por qué:
@@ -3289,7 +3411,7 @@ Las cuatro reglas, y por qué:
 1. Solo lectura. En `/api/sistema` solo hay GET. Si mañana hace falta una
    acción (cerrar la sesión de una cuenta robada), se agrega como un endpoint
    puntual, con su propia política, y queda en el log.
-2. No entra a los módulos de negocio. Su token no lleva `rol` ni `emp`, así
+2. No entra a los módulos de negocio. Su token no lleva `rol` ni `cta`, así
    que `PermisoHandler` no encuentra permisos y responde 403 en reservas,
    ventas o almacén. Es el principio de mínimo privilegio: si roban esta
    cuenta, el ladrón ve totales, pero no puede vender, anular ni mover stock.
@@ -3302,7 +3424,7 @@ Las cuatro reglas, y por qué:
 
 ###### En la base
 
-Es un usuario más, con `es_superadmin = true` y sin empresa ni rol (ver
+Es un usuario más, con `es_superadmin = true` y sin cuenta ni rol (ver
 `ck_usuario_superadmin` en el script de tablas). Así reutiliza el login, la
 sesión y el token de refresco, y sus propios ingresos quedan registrados como
 los de cualquiera.
@@ -3312,21 +3434,21 @@ Por qué no de otra forma:
 | Alternativa | Problema |
 |---|---|
 | Una tabla aparte `superadmin` | `sesion.id_usuario` apunta a `usuario`. Habría que duplicar login, sesiones y refresco |
-| Una "empresa del sistema" con un rol que tenga todos los permisos | Sus permisos serían editables desde la pantalla de roles, y el filtro por empresa le escondería las demás. Un error que le dé ese permiso a otro rol abriría todas las empresas |
-| Rol con nombre `superadmin` en cada empresa | Mezcla dos cosas distintas: un rol es de una empresa; el superadministrador no es de ninguna |
+| Una "cuenta del sistema" con un rol que tenga todos los permisos | Sus permisos serían editables desde la pantalla de roles, y el filtro por cuenta le escondería las demás. Un error que le dé ese permiso a otro rol abriría todas las cuentas |
+| Rol con nombre `superadmin` en cada cuenta | Mezcla dos cosas distintas: un rol es de una cuenta; el superadministrador no es de ninguna |
 
-Un detalle de la llave foránea compuesta `(id_rol, id_empresa)`: PostgreSQL
+Un detalle de la llave foránea compuesta `(id_rol, id_cuenta)`: PostgreSQL
 y SQL Server no la revisan si alguna de sus columnas es NULL. Por eso el
 `CHECK`: o las dos están llenas (usuario normal, y entonces la FK sí se
 revisa) o las dos vacías (superadministrador).
 
-En EF Core, `Usuario.IdEmpresa` e `Usuario.IdRol` son `int?`, y el `CHECK` se
+En EF Core, `Usuario.IdCuenta` e `Usuario.IdRol` son `int?`, y el `CHECK` se
 declara en la configuración:
 
 ```csharp
 builder.ToTable(t => t.HasCheckConstraint("ck_usuario_superadmin",
-    "(es_superadmin AND id_empresa IS NULL AND id_rol IS NULL) OR " +
-    "(NOT es_superadmin AND id_empresa IS NOT NULL AND id_rol IS NOT NULL)"));
+    "(es_superadmin AND id_cuenta IS NULL AND id_rol IS NULL) OR " +
+    "(NOT es_superadmin AND id_cuenta IS NOT NULL AND id_rol IS NOT NULL)"));
 ```
 
 Para crearlo, genera el hash de la contraseña con un archivo C# suelto
@@ -3370,7 +3492,7 @@ factor (TOTP) obligatorio para ella.
 ###### En el token y en la autorización
 
 En el login, si el usuario es superadministrador, `GeneradorTokens` pone el
-claim `amb = "sistema"` y no pone `rol` ni `emp`. Lo demás es igual
+claim `amb = "sistema"` y no pone `rol` ni `cta`. Lo demás es igual
 (`sub`, `sid`, `jti`, 15 minutos, sesión de 12 horas).
 
 La política se registra junto a la `FallbackPolicy`:
@@ -3393,34 +3515,34 @@ Las dos puertas quedan cerradas en los dos sentidos:
 
 | Quién | `/api/reservas` (`reservas.crear`) | `/api/sistema/...` (`Sistema`) |
 |---|---|---|
-| Administrador de empresa | 200, si su rol tiene el permiso | 403: su token no tiene `amb` |
+| Administrador de una cuenta | 200, si su rol tiene el permiso | 403: su token no tiene `amb` |
 | Superadministrador | 403: su token no tiene `rol` | 200 |
 | Sin token | 401 | 401 |
 
-Y una tercera defensa: `UsuarioActual.IdEmpresa` lanza
-`UnauthorizedAccessException` si el token no trae `emp`. Si alguien olvida la
+Y una tercera defensa: `UsuarioActual.IdCuenta` lanza
+`UnauthorizedAccessException` si el token no trae `cta`. Si alguien olvida la
 política en un endpoint de negocio que solo tiene `[Authorize]`, el
 superadministrador recibe un error (que el manejador de errores convierte en
-403) en vez de datos de una empresa cualquiera.
+403) en vez de datos de una cuenta cualquiera.
 
 ###### Los KPI que ve, por ahora
 
-De sesiones (ingresos y salidas de los usuarios), por empresa y rango de
+De sesiones (ingresos y salidas de los usuarios), por cuenta y rango de
 fechas:
 
 | KPI | Cómo se calcula con la tabla `sesion` | Para qué le sirve |
 |---|---|---|
-| Ingresos | Sesiones con `fecha_inicio` en el rango | Uso del sistema por cliente. Una empresa sin ingresos en días puede estar por irse |
+| Ingresos | Sesiones con `fecha_inicio` en el rango | Uso del sistema por cliente. Una cuenta sin ingresos en días puede estar por irse |
 | Usuarios | Usuarios distintos que entraron | Si pagan por 10 usuarios y entran 25, o al revés |
 | Abiertas ahora | `revocada_en` vacía y `expira` futura | Quién está trabajando en este momento |
 | Salidas con logout | `motivo = 'logout'` | Personal que cierra sesión al terminar el turno |
 | Cerradas por vencer | `revocada_en` vacía y `expira` pasada | Personal que deja la sesión abierta en una PC compartida: hay que capacitar |
 | Alertas de reutilización | `motivo = 'reutilizacion'` | Posible robo de un token de refresco. Es lo primero que revisa sistemas |
 
-Y el detalle: la lista de sesiones de una empresa (correo, inicio, salida,
+Y el detalle: la lista de sesiones de una cuenta (correo, inicio, salida,
 motivo, IP, navegador), paginada, para investigar una alerta.
 
-De los otros módulos, cuando existan, por empresa y por hotel: ocupación de
+De los otros módulos, cuando existan, por cuenta y por hotel: ocupación de
 hoy, ingresos del día y del mes en S/, reservas web pagadas y pendientes de
 pago, y habitaciones en limpieza. Se leen de `hotel_resumen_dia`, la tabla de
 KPI que se actualiza en la misma transacción de cada operación (parte de
@@ -3442,9 +3564,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hoteles.Application.Sistema;
 
-public sealed record ResumenSesionesEmpresa(
-    int IdEmpresa,
-    string Empresa,
+public sealed record ResumenSesionesCuenta(
+    int IdCuenta,
+    string Cuenta,
     int Ingresos,
     int Usuarios,
     int AbiertasAhora,
@@ -3454,21 +3576,21 @@ public sealed record ResumenSesionesEmpresa(
 
 public sealed class ResumenSesiones(IAppDbContext db, TimeProvider reloj)
 {
-    public async Task<List<ResumenSesionesEmpresa>> EjecutarAsync(
+    public async Task<List<ResumenSesionesCuenta>> EjecutarAsync(
         DateTimeOffset desde, DateTimeOffset hasta, CancellationToken ct)
     {
         var ahora = reloj.GetUtcNow();
 
         return await db.Sesiones
-            .IgnoreQueryFilters()                          // a propósito: mira todas las empresas
+            .IgnoreQueryFilters()                          // a propósito: mira todas las cuentas
             .AsNoTracking()
             .Where(s => s.FechaInicio >= desde && s.FechaInicio < hasta
-                        && s.Usuario.IdEmpresa != null)    // las sesiones del superadmin no cuentan
-            .GroupBy(s => new { IdEmpresa = s.Usuario.IdEmpresa!.Value, s.Usuario.Empresa!.RazonSocial })
-            .OrderBy(g => g.Key.RazonSocial)
-            .Select(g => new ResumenSesionesEmpresa(
-                g.Key.IdEmpresa,
-                g.Key.RazonSocial,
+                        && s.Usuario.IdCuenta != null)     // las sesiones del superadmin no cuentan
+            .GroupBy(s => new { IdCuenta = s.Usuario.IdCuenta!.Value, s.Usuario.Cuenta!.Nombre })
+            .OrderBy(g => g.Key.Nombre)
+            .Select(g => new ResumenSesionesCuenta(
+                g.Key.IdCuenta,
+                g.Key.Nombre,
                 g.Count(),
                 g.Select(s => s.IdUsuario).Distinct().Count(),
                 g.Count(s => s.RevocadaEn == null && s.Expira > ahora),
@@ -3480,7 +3602,7 @@ public sealed class ResumenSesiones(IAppDbContext db, TimeProvider reloj)
 }
 ```
 
-- `IgnoreQueryFilters()`: apaga el filtro global por empresa de esta
+- `IgnoreQueryFilters()`: apaga el filtro global por cuenta de esta
   consulta. Es la única carpeta donde se permite. Una búsqueda de
   `IgnoreQueryFilters` en el código debe devolver solo archivos de
   `Application/Sistema`; si aparece en otro lado, es un hueco de seguridad.
@@ -3493,7 +3615,7 @@ public sealed class ResumenSesiones(IAppDbContext db, TimeProvider reloj)
   dura 12 horas como máximo, con `hasta` = ahora y `desde` de hace 12 horas o
   más, son todas las abiertas.
 - `OrderBy` va antes del `Select`. Probado con EF Core 11: ordenar después,
-  por una propiedad del record (`.OrderBy(r => r.Empresa)`), no se traduce y
+  por una propiedad del record (`.OrderBy(r => r.Cuenta)`), no se traduce y
   responde 500 con `The LINQ expression ... could not be translated`. EF Core
   traduce el constructor del record al final, pero no sabe leer sus
   propiedades dentro de la consulta.
@@ -3513,7 +3635,7 @@ namespace Hoteles.Api.Controllers;
 public sealed class SistemaController(ResumenSesiones resumenSesiones) : ControllerBase
 {
     [HttpGet("sesiones/resumen")]
-    public async Task<ActionResult<List<ResumenSesionesEmpresa>>> ResumenDeSesiones(
+    public async Task<ActionResult<List<ResumenSesionesCuenta>>> ResumenDeSesiones(
         DateTimeOffset desde, DateTimeOffset hasta, CancellationToken ct)
     {
         if (hasta <= desde || hasta - desde > TimeSpan.FromDays(92))
@@ -3533,14 +3655,14 @@ public sealed class SistemaController(ResumenSesiones resumenSesiones) : Control
 - Se registra en `Program.cs` con `builder.Services.AddScoped<ResumenSesiones>();`
   y `builder.Services.AddSingleton(TimeProvider.System);`.
 
-Probado con .NET 11, EF Core 11 y PostgreSQL 18 (datos de dos empresas y una
+Probado con .NET 11, EF Core 11 y PostgreSQL 18 (datos de dos cuentas y una
 sesión del superadministrador):
 
 | Prueba | Resultado |
 |---|---|
 | Sin token | 401 |
-| Token de administrador de empresa (`rol`, `emp`) | 403 |
-| Token de superadministrador (`amb = sistema`) | 200, una fila por empresa con los mismos números que el SQL a mano; su propia sesión no cuenta |
+| Token de administrador de una cuenta (`rol`, `cta`) | 403 |
+| Token de superadministrador (`amb = sistema`) | 200, una fila por cuenta con los mismos números que el SQL a mano; su propia sesión no cuenta |
 | `desde` mayor que `hasta` | 400 con ProblemDetails |
 | Compilar con las reglas de `Directory.Build.props` | 0 avisos |
 
@@ -3832,13 +3954,13 @@ Listo cuando: compila.
     autorización, si el endpoint exige usuario. Por eso un endpoint con
     `[AllowAnonymous]` funciona aunque llegue un token vencido.
 15. ¿Qué es un claim y qué es un `ClaimsPrincipal`?
-    Un claim es un dato del usuario dentro del token (id, rol, empresa). El
+    Un claim es un dato del usuario dentro del token (id, rol, cuenta). El
     `ClaimsPrincipal` es el usuario de la petición, con una o varias
     identidades, cada una con sus claims.
 16. ¿Qué diferencia hay entre autorizar por rol, por política y por recurso?
     Por rol compara un nombre fijo. Por política evalúa una regla con
     requisitos y handlers, que puede consultar la base. Por recurso decide con
-    el dato ya leído (este hotel es de tu empresa), usando
+    el dato ya leído (este hotel es de los que puedes operar), usando
     `IAuthorizationService.AuthorizeAsync`.
 17. ¿Qué es la `FallbackPolicy` y por qué usarla?
     Es la política que se aplica a los endpoints sin `[Authorize]` ni
@@ -3871,8 +3993,8 @@ Listo cuando: compila.
 24. ¿Qué es Broken Access Control?
     El primer riesgo de OWASP: un usuario accede a datos o acciones que no le
     corresponden. Por ejemplo, pide `/api/hoteles/15` y recibe un hotel de
-    otra empresa porque solo se revisó su rol. Se evita validando también la
-    pertenencia del dato (filtro por empresa o autorización por recurso).
+    otro cliente porque solo se revisó su rol. Se evita validando también la
+    pertenencia del dato (filtro por cuenta o autorización por recurso).
 25. ¿Por qué dos tokens y no uno solo?
     Uno largo sirve por días si lo roban y no se puede revocar. Uno corto
     obliga a escribir la contraseña cada rato. El de acceso es corto y se
@@ -3884,8 +4006,8 @@ Listo cuando: compila.
     recepción; la sesión olvidada en una computadora compartida se cierra
     sola, y rotar no la extiende.
 27. ¿Qué lleva el token de acceso y qué no?
-    `iss`, `aud`, `iat`, `nbf`, `exp`, `sub` (usuario), `rol`, `emp`
-    (empresa), `sid` (sesión) y `jti`. No lleva datos sensibles, porque se
+    `iss`, `aud`, `iat`, `nbf`, `exp`, `sub` (usuario), `rol`, `cta`
+    (cuenta), `sid` (sesión) y `jti`. No lleva datos sensibles, porque se
     lee sin clave, ni permisos, porque cambiarían sin que el token se
     entere.
 28. ¿Por qué el refresh token no es un JWT?
@@ -3906,17 +4028,18 @@ Listo cuando: compila.
     filtró. Por eso nunca va en `appsettings.json` ni en Git.
 32. ¿Qué es un claim?
     Un dato sobre el usuario, de tipo y valor, garantizado por quien lo
-    emite: `sub = 7`, `emp = 1`. La API le cree porque viene en un token con
+    emite: `sub = 7`, `cta = 1`. La API le cree porque viene en un token con
     su firma. En .NET forman una `ClaimsIdentity` dentro del
     `ClaimsPrincipal` (`User`).
 33. ¿Qué diferencia hay entre un rol y un claim?
     Un rol es un claim más, del tipo configurado en `RoleClaimType`.
     `IsInRole` solo busca ese claim. La autorización por roles es un caso
     particular de la autorización por claims.
-34. ¿Por qué la empresa se lee del token y no del cuerpo de la petición?
+34. ¿Por qué la cuenta se lee del token y no del cuerpo de la petición?
     Porque el cuerpo lo escribe el cliente y puede cambiarlo. El claim está
-    protegido por la firma. Leer `idEmpresa` del JSON permitiría crear
-    datos en una empresa ajena.
+    protegido por la firma. Leer `idCuenta` del JSON permitiría crear datos
+    en la cuenta de otro cliente. Si el JSON trae otro id (una empresa, un
+    hotel), se acepta solo después de leerlo con el filtro de la cuenta.
 35. ¿Para qué sirve `IUsuarioActual`?
     Para que Application sepa quién es el usuario sin depender de HTTP ni
     de claims. Api lo implementa leyendo `User`, y en las pruebas se usa uno
@@ -3971,15 +4094,16 @@ Listo cuando: compila.
     IS NULL`. La base bloquea la fila, y solo el primero actualiza 1 fila; el
     segundo actualiza 0 y sabe que perdió. Un índice único filtrado
     (`WHERE usado_en IS NULL`) impide además dos tokens vigentes por sesión.
-47. ¿Para qué sirve una llave foránea compuesta con `id_empresa`?
-    Para que la base rechace datos cruzados entre empresas, por ejemplo un
-    usuario con el rol de otra empresa, aunque el código tenga un error.
+47. ¿Para qué sirve una llave foránea compuesta con `id_cuenta`?
+    Para que la base rechace datos cruzados entre clientes, por ejemplo un
+    usuario con el rol de otra cuenta, aunque el código tenga un error.
 48. ¿Qué es una instancia?
     Es un objeto concreto creado a partir de una clase. La clase es el molde
     (qué datos tiene y qué sabe hacer); la instancia es cada objeto real en
-    memoria, con sus propios valores. `new Hotel(1, "Miraflores", "Av. Larco
-    123")` y `new Hotel(1, "Cusco", "Calle Plateros 5")` son dos instancias de
-    la misma clase `Hotel`: cambiar el nombre de una no toca la otra.
+    memoria, con sus propios valores. `new Hotel(empresa, "Miraflores", "Av.
+    Larco 123")` y `new Hotel(empresa, "Cusco", "Calle Plateros 5")` son dos
+    instancias de la misma clase `Hotel`: cambiar el nombre de una no toca la
+    otra.
     Lo que es `static` pertenece a la clase y no a una instancia: se usa sin
     `new` (`GeneradorTokens.Hashear(token)`) y hay uno solo para toda la
     aplicación.
@@ -3989,9 +4113,9 @@ Listo cuando: compila.
     el `DbContext` es Scoped: cada petición trabaja con su propia instancia y
     no se mezcla con la de otro usuario.
 49. ¿Por qué el superadministrador no es un rol con todos los permisos?
-    Porque un rol pertenece a una empresa y sus permisos se editan desde la
-    pantalla: un error ahí abriría todas las empresas a quien no debe. El
-    superadministrador es otro tipo de usuario, sin empresa ni rol, con una
+    Porque un rol pertenece a una cuenta y sus permisos se editan desde la
+    pantalla: un error ahí abriría todas las cuentas a quien no debe. El
+    superadministrador es otro tipo de usuario, sin cuenta ni rol, con una
     política fija (`Sistema`) que no se edita, y solo lectura.
 50. ¿Qué es el principio de mínimo privilegio y cómo se aplica aquí?
     Cada cuenta tiene solo lo que su función necesita. El superadministrador
@@ -4002,7 +4126,7 @@ Listo cuando: compila.
     Server, si alguna columna es NULL la FK no se revisa. Por eso se agrega un
     `CHECK` que obliga a que estén las dos llenas o las dos vacías.
 52. ¿Qué riesgo tiene `IgnoreQueryFilters()`?
-    Apaga el filtro global por empresa: la consulta ve datos de todas. Por
+    Apaga el filtro global por cuenta: la consulta ve datos de todas. Por
     eso se usa solo en `Application/Sistema`, detrás de la política
     `Sistema`, y se revisa que no aparezca en otra carpeta.
 53. ¿Por qué el superadministrador no se crea con un endpoint?
@@ -4015,13 +4139,6 @@ Listo cuando: compila.
 ---
 
 ## Fase 7. La primera migración
-
-> Pendiente antes de esta fase: decidir el diseño de `cuenta` e `id_cuenta`
-> para clientes con varios RUC (sección "Varios RUC por cliente y series
-> compartidas", al final de la guía). No conviene dejarlo para después de la
-> fase 7: una vez creada la primera migración, cambiar `id_empresa` por
-> `id_cuenta` cuesta más, porque toca tablas, migraciones, el filtro global y
-> los claims del token.
 
 Una migración es una clase C# que describe un cambio en la base (crear la
 tabla `hotel`, agregar una columna). EF Core la genera comparando tus
@@ -4072,12 +4189,13 @@ Lo que va después del `--` suelto se pasa a la aplicación.
 En `Hoteles.Migrations.PostgreSql/Migrations/`:
 
 - `2026..._Inicial.cs`: métodos `Up` (aplicar) y `Down` (revertir). Ábrelo y
-  léelo: verás `CreateTable("empresa", ...)`, la FK y los índices.
+  léelo: verás `CreateTable("cuenta", ...)`, `CreateTable("empresa", ...)`,
+  las FK (la de hotel con dos columnas) y los índices.
 - `2026..._Inicial.Designer.cs`: metadatos, no se toca.
 - `AppDbContextModelSnapshot.cs`: la foto del modelo actual, para comparar en
   la próxima migración.
 
-En la base, además de `empresa` y `hotel`, aparece
+En la base, además de `cuenta`, `empresa` y `hotel`, aparece
 `__EFMigrationsHistory`: la lista de migraciones ya aplicadas. Así
 `Update-Database` sabe cuáles faltan.
 
@@ -4098,7 +4216,7 @@ Script-Migration -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.
 | Migración equivocada, aún no aplicada | | `Remove-Migration -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.Api` |
 
 Listo cuando: en psql, `psql -U hoteles_app -d hoteles` y luego `\dt`,
-aparecen `empresa`, `hotel` y `__EFMigrationsHistory`.
+aparecen `cuenta`, `empresa`, `hotel` y `__EFMigrationsHistory`.
 
 <details><summary>Preguntas de entrevista</summary>
 
@@ -4131,9 +4249,9 @@ todas las instalaciones o depende de cada cliente?
 | Catálogo fijo, igual para todos | Tipo de documento (catálogo 06 de SUNAT: `6` RUC, `1` DNI, `4` Carné de extranjería), moneda, unidad de medida | `HasData` en la configuración: entra en la migración | Viaja con el código, es igual en los dos motores y llega a producción en el script idempotente. Ya está en GUIA_CATALOGOS (`CatalogosModelo`) |
 | Usuario 1 "sistema" | Quien figura en `usuario_crea` de las semillas y de los procesos de Hangfire | `HasData`, cuando llegue el módulo Seguridad, sin contraseña válida y con `activo = false` | Las semillas de los catálogos ya lo usan. Nadie puede iniciar sesión con él |
 | Superadministrador | El dueño del sistema | Comando `crear-superadmin` de la propia API, con la clave en una variable de entorno (abajo). Mientras no exista la entidad `Usuario`, el `INSERT` a mano de la fase 6 | Su contraseña no puede estar en el código ni en Git. Un `HasData` la dejaría en la migración |
-| Roles base de cada empresa | Administrador, Recepción, Limpieza, Almacén | El caso de uso que crea la empresa los crea en la misma transacción | Cada rol pertenece a una empresa (`rol.id_empresa`). Una semilla global no sabe a qué empresa ponerlos |
-| Primera empresa y su administrador en producción | El cliente que contrató | Un script de alta por cliente, o un caso de uso del panel cuando exista | Son datos del cliente: no van en el código |
-| Datos de prueba | Una empresa y dos hoteles para practicar | `DatosDemo` al arrancar, solo en Development | Nunca deben llegar a producción |
+| Roles base de cada cuenta | Administrador, Recepción, Limpieza, Almacén | El caso de uso que crea la cuenta los crea en la misma transacción | Cada rol pertenece a una cuenta (`rol.id_cuenta`). Una semilla global no sabe a qué cuenta ponerlos |
+| Primera cuenta, sus empresas y su administrador en producción | El cliente que contrató | Un script de alta por cliente, o un caso de uso del panel cuando exista | Son datos del cliente: no van en el código |
+| Datos de prueba | Una cuenta con dos empresas y tres hoteles para practicar | `DatosDemo` al arrancar, solo en Development | Nunca deben llegar a producción |
 
 Dos reglas que salen de la tabla:
 
@@ -4160,16 +4278,22 @@ public static class DatosDemo
     {
         await using var alcance = servicios.CreateAsyncScope();
         var db = alcance.ServiceProvider.GetRequiredService<AppDbContext>();
-        if (await db.Empresas.AnyAsync(ct))
+        if (await db.Cuentas.AnyAsync(ct))
             return;
 
-        var empresa = new Empresa("20100000009", "Hoteles Demo S.A.C.");
-        db.Empresas.Add(empresa);
+        var cuenta = new Cuenta("Hoteles Demo");
+        db.Cuentas.Add(cuenta);
+        await db.SaveChangesAsync(ct);
+
+        var lima = new Empresa(cuenta.Id, "20100000009", "Hoteles Demo S.A.C.");
+        var cusco = new Empresa(cuenta.Id, "20200000006", "Turismo Andino Demo E.I.R.L.");
+        db.Empresas.AddRange(lima, cusco);
         await db.SaveChangesAsync(ct);
 
         db.Hoteles.AddRange(
-            new Hotel(empresa.Id, "Hotel Centro", "Av. Abancay 123, Lima"),
-            new Hotel(empresa.Id, "Hotel Miraflores", "Av. Larco 456, Miraflores"));
+            new Hotel(lima, "Hotel Centro", "Av. Abancay 123, Lima"),
+            new Hotel(lima, "Hotel Miraflores", "Av. Larco 456, Miraflores"),
+            new Hotel(cusco, "Hotel Cusco", "Calle Plateros 5, Cusco"));
         await db.SaveChangesAsync(ct);
     }
 }
@@ -4186,19 +4310,22 @@ Agrega `using Hoteles.Infrastructure.Datos;`.
 
 Por qué así:
 
-- `if (await db.Empresas.AnyAsync(ct)) return;` la hace idempotente: corre en
+- `if (await db.Cuentas.AnyAsync(ct)) return;` la hace idempotente: corre en
   cada arranque, pero solo carga la primera vez. Probado: arrancar dos veces
-  deja 1 empresa y 2 hoteles, no 2 y 4.
+  deja 1 cuenta, 2 empresas y 3 hoteles, no el doble. Pregunta por
+  `Cuentas` y no por `Empresas` porque, desde la fase 10, `Empresas` pasa por
+  el filtro de la cuenta y `Cuentas` no.
 - `CreateAsyncScope()`: `AppDbContext` es Scoped (fase 6). Fuera de una
   petición no hay alcance, así que se crea uno para esta carga.
-- Dos `SaveChangesAsync`: la empresa necesita su `Id` antes de crear los
-  hoteles.
+- Tres `SaveChangesAsync`: la cuenta necesita su `Id` antes de crear las
+  empresas, y cada empresa el suyo antes de crear sus hoteles (`new
+  Hotel(lima, ...)` lanza error si `lima.Id` todavía es 0).
 - `IsDevelopment()`: en producción no corre nunca.
 - No aplica migraciones. Primero corres `Update-Database` y después levantas
   la API. Aplicar migraciones al arrancar (`Database.MigrateAsync()`) es
   cómodo en tu PC, pero en producción las aplica el script idempotente (GUIA_DESPLIEGUE).
-- El RUC `20100000009` cumple el dígito verificador de `Empresa.RucValido`.
-  Es solo para tu base local.
+- Los RUC `20100000009` y `20200000006` cumplen el dígito verificador de
+  `Empresa.RucValido`. Son solo para tu base local.
 
 #### Comandos de la API, como en izitax y trel
 
@@ -4316,7 +4443,7 @@ Lo probé con .NET 11, EF Core 11, BCrypt.Net-Next y SQL Server Express:
 | En la base | `es_superadmin = true`, hash `$2a$12$...` y `BCrypt.Verify` con la clave da verdadero |
 
 Con el mismo patrón puedes agregar otros comandos cuando hagan falta, por
-ejemplo `alta-cliente` para crear una empresa con su administrador y sus
+ejemplo `alta-cliente` para crear una cuenta con su empresa, su administrador y sus
 roles base. Sigue la misma regla: los datos del cliente y las claves llegan
 por variables o por un archivo que no va a Git, nunca escritos en el código.
 
@@ -4387,11 +4514,15 @@ controller solo lo llama.
 1. Inserta un dato de prueba en psql (todavía no hay endpoint para crear):
 
 ```sql
-INSERT INTO empresa (ruc, razon_social, activo, usuario_crea, fecha_crea)
-VALUES ('20123456789', 'Hoteles de Prueba SAC', true, 1, now());
-INSERT INTO hotel (id_empresa, nombre, direccion, activo, usuario_crea, fecha_crea)
-VALUES (1, 'Hotel Centro', 'Av. Arequipa 123, Lima', true, 1, now());
+INSERT INTO cuenta (nombre, activo, usuario_crea, fecha_crea)
+VALUES ('Hoteles de Prueba', true, 1, now());
+INSERT INTO empresa (id_cuenta, ruc, razon_social, activo, usuario_crea, fecha_crea)
+VALUES (1, '20100000009', 'Hoteles de Prueba SAC', true, 1, now());
+INSERT INTO hotel (id_cuenta, id_empresa, nombre, direccion, activo, usuario_crea, fecha_crea)
+VALUES (1, 1, 'Hotel Centro', 'Av. Arequipa 123, Lima', true, 1, now());
 ```
+
+Si ya corriste `DatosDemo` (fase 7), no hace falta: los datos ya están.
 
 2. En Visual Studio, F5. Se abre el navegador.
 3. Ve a `https://localhost:<puerto>/scalar/v1` (el puerto está en
@@ -4556,7 +4687,7 @@ Los que existen y vale la pena conocer:
 | 400 | Bad Request | Datos mal formados o que no pasan la validación | `BadRequest()`, `ValidationProblem()`, o solo con `[ApiController]` | Formularios con errores |
 | 401 | Unauthorized | No autenticado: sin token, vencido o falso | `Unauthorized()`, o el middleware | Token vencido: el frontend refresca |
 | 403 | Forbidden | Autenticado, pero sin permiso | `Forbid()`, o el middleware | Rol sin permiso en el módulo |
-| 404 | Not Found | El recurso no existe, o no es tuyo | `NotFound()` | Id inexistente o de otra empresa |
+| 404 | Not Found | El recurso no existe, o no es tuyo | `NotFound()` | Id inexistente o de otra cuenta |
 | 405 | Method Not Allowed | La ruta existe, pero no con ese método | El enrutamiento, solo | No lo devuelves tú |
 | 406 | Not Acceptable | El cliente pide un formato que la API no da | Con `ReturnHttpNotAcceptable` | No |
 | 409 | Conflict | Choca con el estado actual | `Conflict()` | Duplicados, habitación ocupada, `version` desactualizada |
@@ -4574,8 +4705,8 @@ Los que existen y vale la pena conocer:
 
 Tres decisiones de este sistema que te pueden preguntar:
 
-- 404 en vez de 403 para datos de otra empresa: si pides
-  `/api/hoteles/15` y es de otra empresa, la API responde 404. Con 403
+- 404 en vez de 403 para datos de otra cuenta: si pides
+  `/api/hoteles/15` y es de otra cuenta, la API responde 404. Con 403
   confirmaría que el hotel 15 existe. El 403 queda para "tu rol no tiene
   este permiso".
 - 400 para el formato y 409 para las reglas: "falta el número de
@@ -4646,7 +4777,8 @@ es inválido y la API responde 400 antes de llegar a tu código.
 | Riesgo | Qué pasa | Cómo se evita |
 |---|---|---|
 | Exposición excesiva de datos (API3) | Devuelves `Usuario` y sale `hashContrasena` | DTO de salida con lo que la pantalla necesita, nunca la entidad |
-| Asignación masiva (API3) | El cliente manda `"idEmpresa": 2` o `"activo": true` y el servidor lo copia | DTO de entrada por operación, sin esos campos. La empresa sale del token |
+| Asignación masiva (API3) | El cliente manda `"idCuenta": 2` o `"activo": true` y el servidor lo copia | DTO de entrada por operación, sin esos campos. La cuenta sale del token |
+| Referencia a un dato ajeno (BOLA, API1) | El cliente manda `"idEmpresa": 7`, que es de otro cliente | Leer esa empresa con el filtro de la cuenta antes de usarla: si no la encuentra, 404 |
 | Deserialización insegura (A08) | Newtonsoft con `TypeNameHandling` deja que el JSON elija la clase | `System.Text.Json`, que no lo permite |
 | Fuga de información (A05) | El error devuelve el stack trace o el SQL | ProblemDetails sin detalles internos; el detalle va al log |
 | Datos sin validar | Un nombre de 10 000 caracteres | `[Required]` y `[StringLength]` en el DTO, más las reglas de la entidad |
@@ -4729,30 +4861,46 @@ using Microsoft.EntityFrameworkCore;
 namespace Hoteles.Application.Empresas;
 
 public sealed record CrearHotelPedido(
+    [Range(1, int.MaxValue)] int IdEmpresa,
     [Required, StringLength(150)] string Nombre,
     [Required, StringLength(250)] string Direccion);
 
-public sealed record HotelDto(int Id, string Nombre, string Direccion);
+public sealed record HotelDto(int Id, int IdEmpresa, string Nombre, string Direccion);
 
 public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario)
 {
     public async Task<Resultado<HotelDto>> Ejecutar(CrearHotelPedido pedido, CancellationToken ct)
     {
+        var empresa = await db.Empresas
+            .FirstOrDefaultAsync(e => e.Id == pedido.IdEmpresa && e.IdCuenta == usuario.IdCuenta, ct);
+        if (empresa is null)
+            return Resultado.NoEncontrado<HotelDto>("La empresa no existe.");
+
         var nombre = Texto.Linea(pedido.Nombre);
-        if (await db.Hoteles.AnyAsync(h => h.IdEmpresa == usuario.IdEmpresa && h.Nombre == nombre, ct))
+        if (await db.Hoteles.AnyAsync(h => h.IdCuenta == usuario.IdCuenta && h.Nombre == nombre, ct))
             return Resultado.Conflicto<HotelDto>($"Ya existe un hotel llamado {nombre}.", "hotel_duplicado");
 
-        var hotel = new Hotel(usuario.IdEmpresa, nombre, pedido.Direccion);
+        var hotel = new Hotel(empresa, nombre, pedido.Direccion);
         db.Hoteles.Add(hotel);
         await db.SaveChangesAsync(ct);
-        return Resultado.Ok(new HotelDto(hotel.Id, hotel.Nombre, hotel.Direccion));
+        return Resultado.Ok(new HotelDto(hotel.Id, hotel.IdEmpresa, hotel.Nombre, hotel.Direccion));
     }
 }
 ```
 
-- `CrearHotelPedido` no tiene `IdEmpresa`, `Id` ni `Activo`: aunque el
-  cliente los mande, no hay dónde ponerlos. La empresa sale del token, por
+- `CrearHotelPedido` no tiene `IdCuenta`, `Id` ni `Activo`: aunque el
+  cliente los mande, no hay dónde ponerlos. La cuenta sale del token, por
   `IUsuarioActual`.
+- `IdEmpresa` sí viene en el pedido, porque una cuenta puede tener varios
+  RUC y hay que decir de cuál es el hotel. Por eso lo primero es leer esa
+  empresa con `e.IdCuenta == usuario.IdCuenta`: si el número es de otro
+  cliente, no la encuentra y responde 404, igual que si no existiera. Así
+  no revela que la empresa 7 existe en otra cuenta. Desde la fase 10 el
+  filtro global hace lo mismo solo; la condición escrita queda como segunda
+  defensa y como lo que hay que mirar al leer el código.
+- `[Range(1, int.MaxValue)]`: sin él, si el JSON no trae `idEmpresa`, llega
+  0 y la consulta simplemente no encuentra nada. Con él, la respuesta es un
+  400 que dice qué campo falta.
 - El duplicado se busca con el nombre ya limpio: `"  Hotel   Centro"` y
   `"Hotel Centro"` encuentran al `"Hotel Centro"` que ya existe. El
   índice único de la fase 5 es la última defensa si dos personas crean el
@@ -4793,7 +4941,7 @@ public sealed class ManejadorReglas(IProblemDetailsService problemas) : IExcepti
   `cancellationToken`) son los de la interfaz: con otros, la regla CA1725
   da error.
 
-`CrearHotel` pide `IUsuarioActual` para saber la empresa. Su implementación
+`CrearHotel` pide `IUsuarioActual` para saber la cuenta. Su implementación
 real (`UsuarioActual`, fase 6) lee el token, y el login con tokens llega
 recién en la parte de Seguridad. Mientras tanto, en desarrollo se usa un
 usuario fijo:
@@ -4810,16 +4958,16 @@ public sealed class UsuarioDesarrollo : IUsuarioActual
 {
     public int Id => 0;
     public int IdRol => 0;
-    public int IdEmpresa => 1;
+    public int IdCuenta => 1;
 }
 ```
 
-- `IdEmpresa => 1` es la empresa que crea `DatosDemo` (fase 7). Cambia el
-  número para ver cómo el filtro por empresa de la fase 10 esconde los
+- `IdCuenta => 1` es la cuenta que crea `DatosDemo` (fase 7). Cambia el
+  número para ver cómo el filtro por cuenta de la fase 10 esconde los
   hoteles de las otras.
 - Se registra solo en Development. En producción no existe: si alguien
   publica antes de terminar Seguridad, la API falla en vez de dejar que
-  todos trabajen como la empresa 1.
+  todos trabajen como la cuenta 1.
 - Cuando llegue Seguridad, borras esta clase y registras `UsuarioActual`.
 
 En `Program.cs`:
@@ -4853,17 +5001,20 @@ public async Task<IActionResult> Crear(CrearHotelPedido pedido, CrearHotel crear
 contenedor porque está registrado. Así el controller no tiene un constructor
 con un caso de uso por cada acción.
 
-Probado con .NET 11, las reglas de la fase 1 y un usuario fijo de la empresa
+Probado con .NET 11, las reglas de la fase 1 y un usuario fijo de la cuenta
 1 (el endpoint real necesita el token del login, que llega en la parte de
-Seguridad):
+Seguridad). La cuenta 1 tiene las empresas 1 y 2; la empresa 3 es de la
+cuenta 2:
 
 | Petición | Respuesta |
 |---|---|
-| `{"NOMBRE":"Hotel Norte","Direccion":"Av. Peru 1"}` | 201: las mayúsculas del JSON no importan |
-| `{"nombre":"  Hotel   Centro","direccion":"x"}` | 201, guardado como `Hotel Centro` |
-| Otro hotel con el mismo nombre | 409, `"title":"Ya existe un hotel llamado Hotel Centro."` y `"codigo":"hotel_duplicado"` |
-| `{"nombre":"Hotel Sur",...,"idEmpresa":99,"activo":false,"id":500}` | 201 con id 3 y la empresa del usuario: los campos de más se ignoran |
-| `{"nombre":"","direccion":"x"}` | 400 de `[ApiController]`: `"errors":{"Nombre":["The Nombre field is required."]}` |
+| `{"IDEMPRESA":1,"NOMBRE":"Hotel Norte","Direccion":"Av. Peru 1"}` | 201: las mayúsculas del JSON no importan |
+| `{"idEmpresa":2,"nombre":"  Hotel   Centro","direccion":"x"}` | 201, guardado como `Hotel Centro` en la empresa 2 |
+| Otro hotel con el mismo nombre, aunque sea de la otra empresa de la cuenta | 409, `"title":"Ya existe un hotel llamado Hotel Centro."` y `"codigo":"hotel_duplicado"` |
+| `{"idEmpresa":3,...}` (empresa de otra cuenta) | 404, `"La empresa no existe."` |
+| Sin `idEmpresa` | 400 de `[ApiController]`, en el campo `IdEmpresa` |
+| `{"idEmpresa":1,"nombre":"Hotel Sur",...,"idCuenta":2,"activo":false,"id":500}` | 201 con un id nuevo y la cuenta del usuario: los campos de más se ignoran |
+| `{"idEmpresa":1,"nombre":"","direccion":"x"}` | 400 de `[ApiController]`: `"errors":{"Nombre":["The Nombre field is required."]}` |
 | Nombre con solo un espacio de ancho cero (`​`) | 400 de `ManejadorReglas`: `"title":"Es obligatorio."`, `"errors":{"nombre":["Es obligatorio."]}`. Sin el manejador era 500 |
 | Un Enter real dentro del string, sin escapar | 400: `'0x0A' is invalid within a JSON string` |
 | `GET /api/hoteles` | 200, en camelCase: `[{"id":1,"nombre":"Hotel Centro",...}]` |
@@ -4914,7 +5065,7 @@ Seguridad):
     estado actual (duplicado, habitación ocupada, versión vieja). 422: bien
     formado pero rompe una regla; aquí esas van con 409. Lo importante es la
     consistencia.
-14. ¿Por qué responder 404 y no 403 a un dato de otra empresa?
+14. ¿Por qué responder 404 y no 403 a un dato de otra cuenta?
     Con 403 confirmas que el dato existe. Con 404 no revelas nada. El 403
     queda para "tu rol no tiene este permiso".
 15. ¿Qué diferencia hay entre 301, 302, 307 y 308?
@@ -4940,7 +5091,7 @@ Seguridad):
     por convención de JSON y JavaScript; `[JsonPropertyName]` solo para
     sistemas externos.
 20. ¿Qué es la asignación masiva (mass assignment) y cómo la evitas?
-    Que el cliente mande campos que no debería cambiar (`idEmpresa`,
+    Que el cliente mande campos que no debería cambiar (`idCuenta`,
     `activo`, `esAdmin`) y el servidor los copie a la entidad. Se evita con
     un DTO de entrada por operación que solo tiene los campos permitidos, y
     con los datos sensibles saliendo del token, no del body.
@@ -4964,6 +5115,11 @@ Seguridad):
     (`Resultado<HotelDto>.Ok(dto)`), ya que C# no deduce `T` en esa
     posición. Con una clase no genérica aparte (`Resultado.Ok(dto)`), C# lo
     deduce del argumento.
+25. Si el pedido trae un id permitido, como `idEmpresa`, ¿basta con
+    validarlo como número?
+    No. Es BOLA (Broken Object Level Authorization, API1 de OWASP): el
+    número puede ser de otro cliente. Antes de usarlo, se lee esa empresa con
+    el filtro de la cuenta del token; si no aparece, 404.
 
 </details>
 
@@ -5404,10 +5560,10 @@ JSON del día y la petición sale en una sola línea con su duración.
 
 ---
 
-## Fase 10. Filtro por empresa, auditoría y errores de la base
+## Fase 10. Filtro por cuenta, auditoría y errores de la base
 
 Esta fase agrega tres cosas que EF Core hace solo, sin que cada caso de uso
-las recuerde: filtrar por la empresa del usuario en cada consulta, llenar la
+las recuerde: filtrar por la cuenta del usuario en cada consulta, llenar la
 auditoría en cada guardado y traducir los errores de la base.
 
 Hasta aquí, `usuario_crea`, `fecha_crea`, `usuario_edita` y `fecha_edita`
@@ -5446,27 +5602,28 @@ En zenda una sola clase tenía dos constructores, uno para la API y otro para
 los jobs. Aquí son dos clases, cada una con un solo motivo para cambiar (la S
 de SOLID), y cada programa registra la suya.
 
-### Paso 1. El filtro global por empresa
+### Paso 1. El filtro global por cuenta
 
-Cada hotel, reserva o producto pertenece a una empresa. Si una consulta
-olvida `Where(x => x.IdEmpresa == ...)`, un usuario ve los datos de otra
-empresa (Broken Access Control, A01 de OWASP). En vez de confiar en que nadie
-lo olvide, el `DbContext` lo agrega solo a todas las consultas.
+Cada empresa, hotel, reserva o producto pertenece a una cuenta. Si una
+consulta olvida `Where(x => x.IdCuenta == ...)`, un usuario ve los datos de
+otro cliente (Broken Access Control, A01 de OWASP). En vez de confiar en que
+nadie lo olvide, el `DbContext` lo agrega solo a todas las consultas.
 
-#### Hoteles.Domain/Comun/IPerteneceAEmpresa.cs
+#### Hoteles.Domain/Comun/IPerteneceACuenta.cs
 
 ```csharp
 namespace Hoteles.Domain.Comun;
 
-public interface IPerteneceAEmpresa
+public interface IPerteneceACuenta
 {
-    int IdEmpresa { get; }
+    int IdCuenta { get; }
 }
 ```
 
-`Hotel` la implementa: `public class Hotel : EntidadAuditable, IPerteneceAEmpresa`.
-Ya tiene `IdEmpresa`, así que no cambia nada más. Cada entidad nueva con
-`IdEmpresa` (habitación, reserva, producto) hace lo mismo.
+`Empresa` y `Hotel` la implementan: `public class Hotel : EntidadAuditable,
+IPerteneceACuenta`. Ya tienen `IdCuenta`, así que no cambia nada más. Cada
+entidad nueva con `IdCuenta` (rol, usuario, habitación, reserva, producto)
+hace lo mismo.
 
 #### Hoteles.Infrastructure/Datos/AppDbContext.cs
 
@@ -5481,10 +5638,11 @@ namespace Hoteles.Infrastructure.Datos;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IUsuarioActual usuario) : DbContext(options), IAppDbContext
 {
+    public DbSet<Cuenta> Cuentas => Set<Cuenta>();
     public DbSet<Empresa> Empresas => Set<Empresa>();
     public DbSet<Hotel> Hoteles => Set<Hotel>();
 
-    private int IdEmpresaActual => usuario.IdEmpresa;
+    private int IdCuentaActual => usuario.IdCuenta;
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -5499,13 +5657,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IUsuari
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
-        var filtrar = typeof(AppDbContext).GetMethod(nameof(FiltrarPorEmpresa), BindingFlags.NonPublic | BindingFlags.Instance)!;
-        foreach (var tipo in modelBuilder.Model.GetEntityTypes().Where(t => typeof(IPerteneceAEmpresa).IsAssignableFrom(t.ClrType)))
+        var filtrar = typeof(AppDbContext).GetMethod(nameof(FiltrarPorCuenta), BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (var tipo in modelBuilder.Model.GetEntityTypes().Where(t => typeof(IPerteneceACuenta).IsAssignableFrom(t.ClrType)))
             filtrar.MakeGenericMethod(tipo.ClrType).Invoke(this, [modelBuilder]);
     }
 
-    private void FiltrarPorEmpresa<T>(ModelBuilder modelBuilder) where T : class, IPerteneceAEmpresa
-        => modelBuilder.Entity<T>().HasQueryFilter(x => x.IdEmpresa == IdEmpresaActual);
+    private void FiltrarPorCuenta<T>(ModelBuilder modelBuilder) where T : class, IPerteneceACuenta
+        => modelBuilder.Entity<T>().HasQueryFilter(x => x.IdCuenta == IdCuentaActual);
 }
 ```
 
@@ -5513,11 +5671,11 @@ Qué hace cada parte:
 
 | Código | Qué hace |
 |---|---|
-| `IUsuarioActual usuario` en el constructor | El contexto sabe de qué empresa es el usuario de la petición (claim `emp`, fase 6) |
-| `IdEmpresaActual` | EF Core lo lee cada vez que ejecuta una consulta, no una sola vez. Cada petición filtra por su propia empresa |
-| `GetEntityTypes().Where(...)` | Busca todas las entidades que implementan `IPerteneceAEmpresa`. Una entidad nueva queda filtrada sin tocar este archivo |
+| `IUsuarioActual usuario` en el constructor | El contexto sabe de qué cuenta es el usuario de la petición (claim `cta`, fase 6) |
+| `IdCuentaActual` | EF Core lo lee cada vez que ejecuta una consulta, no una sola vez. Cada petición filtra por su propia cuenta |
+| `GetEntityTypes().Where(...)` | Busca todas las entidades que implementan `IPerteneceACuenta`. Una entidad nueva queda filtrada sin tocar este archivo |
 | `MakeGenericMethod(...).Invoke(...)` | `HasQueryFilter` necesita el tipo concreto (`Hotel`). Como el bucle lo conoce recién al ejecutar, llama al método genérico con reflexión |
-| `HasQueryFilter(x => x.IdEmpresa == IdEmpresaActual)` | El filtro que EF Core agrega al WHERE de toda consulta sobre esa entidad, incluidos `Include`, `Count` y `ExecuteUpdate` |
+| `HasQueryFilter(x => x.IdCuenta == IdCuentaActual)` | El filtro que EF Core agrega al WHERE de toda consulta sobre esa entidad, incluidos `Include`, `Count` y `ExecuteUpdate` |
 
 El orden importa: `ApplyConfigurationsFromAssembly` va antes del bucle, para
 que las entidades ya estén en el modelo.
@@ -5528,7 +5686,7 @@ que las entidades ya estén en el modelo.
 motores que apareció al probar la API completa. SQL Server compara texto sin
 distinguir mayúsculas (`'Hotel Sur' = 'hotel sur'` es verdadero) y PostgreSQL
 sí las distingue. Sin estas líneas, en PostgreSQL se podían crear "Hotel Sur"
-y "hotel sur" en la misma empresa: la revisión de `CrearHotel` y el índice
+y "hotel sur" en la misma cuenta: la revisión de `CrearHotel` y el índice
 único las veían como distintas. En SQL Server, el segundo daba 409.
 
 | Código | Qué hace |
@@ -5550,25 +5708,26 @@ Una collation no determinística no permite `LIKE` en PostgreSQL 17 o
 anterior. Desde PostgreSQL 18 sí, y la prueba confirmó que `StartsWith` y
 `Contains` funcionan.
 
-Probado con PostgreSQL 18 (3 hoteles, 2 de la empresa 1 y 1 de la empresa 2):
+Probado con PostgreSQL 18 (cuenta 1 con dos empresas y tres hoteles,
+cuenta 2 con una empresa y un hotel):
 
 | Prueba | Resultado |
 |---|---|
-| Listar como empresa 1 | Solo "Uno A" y "Uno B" |
-| Buscar el hotel 3 (de la empresa 2) como empresa 1 | No lo encuentra: la API responde 404, no 403 (fase 8) |
-| SQL generado | `WHERE h.id_empresa = @ef_filter__IdEmpresaActual AND h.id > 0` |
-| Listar como empresa 2 | Solo "Dos A" |
-| `IgnoreQueryFilters()` | Los 3: por eso se usa solo en el panel del superadministrador (fase 6) |
-| Token sin claim `emp` | La consulta falla con "El token no trae el claim emp." en vez de mostrar todo |
+| Listar hoteles como cuenta 1 | Los tres de la cuenta 1, de sus dos empresas |
+| Buscar el hotel de la cuenta 2 como cuenta 1 | No lo encuentra: la API responde 404, no 403 (fase 8) |
+| SQL generado | `WHERE h.id_cuenta = @ef_filter__IdCuentaActual` |
+| Listar empresas como cuenta 2 | Solo la suya |
+| `IgnoreQueryFilters()` | Todos: por eso se usa solo en el panel del superadministrador (fase 6) |
+| Token sin claim `cta` | La consulta falla con "El token no trae el claim cta." en vez de mostrar todo |
 
-El último caso es a propósito: si falta la empresa, es mejor fallar que
+El último caso es a propósito: si falta la cuenta, es mejor fallar que
 devolver datos de todas. Un proceso de Hangfire, que no tiene token, usará
 `IgnoreQueryFilters()` y filtrará a mano, o su propia implementación de
 `IUsuarioActual`.
 
-La tabla `empresa` no implementa la interfaz (su clave es `Id`, no
-`IdEmpresa`). Cuando un caso de uso lea la empresa del usuario, filtra con
-`usuario.IdEmpresa` a mano.
+La tabla `cuenta` no implementa la interfaz (su clave es `Id`, no
+`IdCuenta`). Cuando un caso de uso lea la cuenta del usuario, filtra con
+`usuario.IdCuenta` a mano.
 
 ### Paso 2. Qué necesita saber Application
 
@@ -5929,7 +6088,7 @@ mismo resultado en los dos:
 |---|---|
 | El usuario 7 crea el hotel "Centro" | `usuario_crea = 7` y `fecha_crea` en UTC, sin que el caso de uso los toque |
 | El usuario 9 lo renombra a "Centro Lima" y además pone `UsuarioCrea = 999` | `usuario_crea` sigue en 7 y `usuario_edita = 9`. Historial: `editar Hotel#1 usuario=9 ip=10.0.0.9 {"Nombre":{"antes":"Centro","despues":"Centro Lima"}}` |
-| Crear otro hotel "Centro Lima" en la misma empresa | `UniqueConstraintException` (índice `ix_hotel_id_empresa_nombre`): 409 |
+| Crear otro hotel "Centro Lima" en la misma cuenta | `UniqueConstraintException` (índice `ix_hotel_id_cuenta_nombre`): 409 |
 | Borrar la empresa que tiene el hotel | `ReferenceConstraintException`: 409 |
 | El usuario 9 borra el hotel | Historial `eliminar` con todos los valores que tenía |
 | En un mismo guardado, renombrar un hotel y crear dos con el mismo nombre | Falla por el duplicado y no queda historial del renombre: todo va en una sola transacción |
@@ -5994,7 +6153,7 @@ consultas y a corregirlas sin dejar EF Core.
 
 Requisito: la entidad `Reserva` del módulo Reservas, con `DbSet<Reserva>
 Reservas` en `IAppDbContext`. Los ejemplos usan estas columnas: `id`,
-`id_empresa`, `id_hotel`, `id_huesped`, `fecha_ingreso`, `fecha_salida`,
+`id_cuenta`, `id_hotel`, `id_huesped`, `fecha_ingreso`, `fecha_salida`,
 `estado`, `total` y las de auditoría. Si todavía no tienes Reservas, lee la
 fase ahora y aplícala cuando llegues.
 
@@ -6099,13 +6258,13 @@ EF Core crea solo un índice por cada clave foránea. Sirve para validar la
 relación, pero casi nunca para los listados. El índice correcto sale de la
 consulta: qué filtra y cómo ordena.
 
-El listado de reservas filtra por empresa (el filtro global), por hotel, y
+El listado de reservas filtra por cuenta (el filtro global), por hotel, y
 ordena por fecha de ingreso. Esa es la forma del índice.
 
 #### Hoteles.Infrastructure/Datos/Configuraciones/ReservaConfiguracion.cs (parte del índice)
 
 ```csharp
-var listado = builder.HasIndex(x => new { x.IdEmpresa, x.IdHotel, x.FechaIngreso, x.Id })
+var listado = builder.HasIndex(x => new { x.IdCuenta, x.IdHotel, x.FechaIngreso, x.Id })
     .HasDatabaseName("ix_reserva_listado");
 SqlServerIndexBuilderExtensions.IncludeProperties(listado, x => new { x.FechaSalida, x.Estado, x.Total, x.IdHuesped });
 NpgsqlIndexBuilderExtensions.IncludeProperties(listado, x => new { x.FechaSalida, x.Estado, x.Total, x.IdHuesped });
@@ -6115,17 +6274,17 @@ Cada motor recibe su versión en su migración:
 
 ```sql
 -- PostgreSQL
-CREATE INDEX ix_reserva_listado ON reserva (id_empresa, id_hotel, fecha_ingreso, id) INCLUDE (fecha_salida, estado, total, id_huesped);
+CREATE INDEX ix_reserva_listado ON reserva (id_cuenta, id_hotel, fecha_ingreso, id) INCLUDE (fecha_salida, estado, total, id_huesped);
 -- SQL Server
-CREATE INDEX [ix_reserva_listado] ON [reserva] ([id_empresa], [id_hotel], [fecha_ingreso], [id]) INCLUDE ([fecha_salida], [estado], [total], [id_huesped]);
+CREATE INDEX [ix_reserva_listado] ON [reserva] ([id_cuenta], [id_hotel], [fecha_ingreso], [id]) INCLUDE ([fecha_salida], [estado], [total], [id_huesped]);
 ```
 
 Por qué así:
 
-- Primero van las columnas que se comparan con `=` (`id_empresa`,
+- Primero van las columnas que se comparan con `=` (`id_cuenta`,
   `id_hotel`), después la del rango o del orden (`fecha_ingreso`). Al revés,
   el índice no sirve para buscar un hotel.
-- `id_empresa` va primero porque el filtro global la agrega a todas las
+- `id_cuenta` va primero porque el filtro global la agrega a todas las
   consultas. Si falta en el índice, el motor tiene que ir a la tabla a
   revisarla fila por fila. En SQL Server eso hizo que, con solo el índice de
   `id_hotel`, prefiriera recorrer los 2 millones de filas (550 ms).
@@ -6292,8 +6451,8 @@ builder.Services.AddScoped<MarcarNoPresentados>();
 `MarcarNoPresentados` (paso 6) pide `TimeProvider`. Si todavía no lo
 registraste, agrega `builder.Services.AddSingleton(TimeProvider.System);`.
 
-El filtro global por empresa sigue funcionando: si piden un hotel de otra
-empresa, la lista llega vacía.
+El filtro global por cuenta sigue funcionando: si piden un hotel de otra
+cuenta, la lista llega vacía.
 
 Lo que pierdes con el cursor:
 
@@ -6357,7 +6516,7 @@ Lo que tienes que saber antes de usarlo:
   `db.Database.BeginTransactionAsync()`. Para eso `IAppDbContext` tendría que
   exponer `Database`; agrégalo cuando lo necesites.
 - El filtro global sí se aplica: en la prueba, el UPDATE tocó solo las filas
-  de la empresa del contexto.
+  de la cuenta del contexto.
 - `ExecuteDeleteAsync` funciona igual para borrar.
 
 Para cargar millones de filas desde un archivo (una migración de datos
@@ -6491,7 +6650,7 @@ public sealed class ReporteOcupacion(AppDbContext db, IUsuarioActual usuario) : 
                 SELECT dia + 1 FROM dias WHERE dia < {hasta}),
             reservas_mes AS (
                 SELECT id, fecha_ingreso, fecha_salida FROM reserva
-                WHERE id_empresa = {usuario.IdEmpresa} AND id_hotel = {idHotel} AND estado <> 9
+                WHERE id_cuenta = {usuario.IdCuenta} AND id_hotel = {idHotel} AND estado <> 9
                   AND fecha_ingreso <= {hasta} AND fecha_salida > {desde})
             SELECT d.dia, COUNT(r.id)::int AS ocupadas
             FROM dias d
@@ -6511,7 +6670,7 @@ Reglas para el SQL propio, todas salen de errores de la prueba:
 | Regla | Por qué |
 |---|---|
 | `$"""..."""` con valores entre llaves | `SqlQuery` recibe un `FormattableString` y convierte cada `{valor}` en parámetro. No hay inyección SQL. Nunca armes el texto con `+` ni uses `SqlQueryRaw` con valores del usuario |
-| `id_empresa = {usuario.IdEmpresa}` escrito a mano | El filtro global no se aplica al SQL propio. Si lo olvidas, el reporte muestra datos de otras empresas |
+| `id_cuenta = {usuario.IdCuenta}` escrito a mano | El filtro global no se aplica al SQL propio. Si lo olvidas, el reporte muestra datos de otros clientes |
 | Alias en snake_case sin comillas (`d.dia`, `AS ocupadas`) | Con `UseSnakeCaseNamingConvention`, EF Core busca la propiedad `Ocupadas` en la columna `ocupadas` |
 | No agregar `.Where` ni `.OrderBy` de LINQ encima | EF Core envuelve el SQL en una subconsulta. PostgreSQL lo acepta, pero SQL Server no permite `WITH` dentro de una subconsulta y lanza "'FromSql' or 'SqlQuery' was called with non-composable SQL". Todo el filtro y el orden van dentro del SQL |
 | Medir contra la versión LINQ | Como en la tabla de arriba, a veces gana la más simple |
@@ -6602,7 +6761,7 @@ leer un plan de ejecución.
    tiene que ser único: por eso se desempata con el id.
 3. ¿En qué orden van las columnas de un índice compuesto?
    Primero las que se comparan por igualdad, luego la del rango o el orden.
-   Si hay un filtro global por empresa, `id_empresa` va dentro del índice.
+   Si hay un filtro global por cuenta, `id_cuenta` va dentro del índice.
 4. ¿Qué es un índice cubriente?
    Uno que tiene todas las columnas que pide la consulta (con `INCLUDE`), así
    el motor responde sin leer la tabla.
@@ -6625,7 +6784,7 @@ leer un plan de ejecución.
    SSMS.
 9. ¿Cómo ejecutas SQL propio sin perder la seguridad de EF Core?
    Con `Database.SqlQuery<T>` y un string interpolado: cada valor viaja como
-   parámetro. El filtro por empresa hay que escribirlo, porque los filtros
+   parámetro. El filtro por cuenta hay que escribirlo, porque los filtros
    globales no se aplican al SQL propio.
 10. ¿Un procedimiento almacenado es más rápido que EF Core?
     No para un `SELECT`: SQL Server guarda el plan de los dos igual y EF Core
@@ -6723,7 +6882,7 @@ más rápido que arreglar un estado a medias.
 | Pruebas | `docs/GUIA_PRUEBAS.md`. |
 | Despliegue | `docs/GUIA_DESPLIEGUE.md` (Windows Server con IIS y Linux con Docker). |
 | Correos | Plantillas HTML que edita el admin y envío por bandeja de salida (diseño abajo). |
-| Comprobantes | Varios RUC por cliente y series compartidas entre hoteles (diseño abajo). |
+| Comprobantes | Series compartidas entre hoteles de un mismo RUC (diseño abajo). |
 
 ### Plantillas de correo (diseño)
 
@@ -6789,11 +6948,12 @@ Dónde va cada pieza:
 
 ### Varios RUC por cliente y series compartidas (diseño)
 
-Hoy `empresa` hace dos papeles: es el RUC y es el cliente del sistema (el
-filtro `id_empresa`). Si un dueño tiene hoteles con RUC distintos, hay que
-separarlos. Este diseño se aplicará antes del módulo de comprobantes;
-cambia `id_empresa` por `id_cuenta` en el filtro global, los claims y el
-superadministrador.
+La separación entre cliente y RUC ya está aplicada: `cuenta`, `empresa` y
+`hotel` se crean en las fases 4 y 5, el filtro global va por `id_cuenta`
+(fase 10) y el token lleva el claim `cta`. Lo que sigue pendiente de esta
+sección es `usuario_acceso` (parte de Seguridad), y `serie`, `serie_hotel`,
+`comprobante` y la columna `hotel.codigo_establecimiento` (módulo de
+comprobantes). El script muestra cómo encajan todas juntas.
 
 ```text
 cuenta 1 ---- n empresa (RUC) 1 ---- n hotel
@@ -6835,10 +6995,10 @@ CREATE TABLE hotel (
     id_cuenta              integer NOT NULL,
     id_empresa             integer NOT NULL,
     nombre                 varchar(150) NOT NULL,
-    codigo_establecimiento char(4) NOT NULL,   -- anexo SUNAT: 0000 es el domicilio fiscal
+    codigo_establecimiento char(4) NOT NULL,   -- anexo SUNAT: 0000 es el domicilio fiscal (con comprobantes)
     activo                 boolean NOT NULL DEFAULT true,
     FOREIGN KEY (id_empresa, id_cuenta) REFERENCES empresa (id, id_cuenta),
-    UNIQUE (id_empresa, nombre),
+    UNIQUE (id_cuenta, nombre),
     UNIQUE (id_empresa, codigo_establecimiento),
     UNIQUE (id, id_empresa),
     CHECK (codigo_establecimiento ~ '^[0-9]{4}$')
@@ -6889,8 +7049,9 @@ CREATE TABLE comprobante (
 );
 ```
 
-`rol` y `usuario` quedan como en la fase 6, con `id_cuenta` en lugar de
-`id_empresa` y `UNIQUE (id, id_cuenta)` en `usuario`. El número se saca en
+`rol` y `usuario` quedan como en la fase 6 (ya con `id_cuenta`), más
+`UNIQUE (id, id_cuenta)` en `usuario` para la FK de `usuario_acceso`. El
+número se saca en
 la misma transacción que guarda el comprobante:
 
 ```sql

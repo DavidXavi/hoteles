@@ -42,7 +42,7 @@ def main() -> None:
     p.add_argument("clase", help="Nombre de la clase en PascalCase, sin tildes: MetodoPago")
     p.add_argument("titulo", help='Título del menú y la pantalla: "Métodos de pago"')
     p.add_argument("--global", dest="es_global", action="store_true",
-                   help="Igual para todas las empresas, solo lectura, filas por migración")
+                   help="Igual para todas las cuentas, solo lectura, filas por migración")
     a = p.parse_args()
 
     if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", a.clase):
@@ -53,7 +53,7 @@ def main() -> None:
 
     palabras = [w.lower() for w in re.findall(r"[A-Z][a-z0-9]*", a.clase)]
     ruta, tabla = "-".join(palabras), "_".join(palabras)
-    tipo = "global" if a.es_global else "empresa"
+    tipo = "global" if a.es_global else "cuenta"
     marca = f"nuevo-catalogo-{tipo}"
 
     textos = {archivo: leer(archivo) for archivo in (DOMINIO, REGISTRO, MODELO, FRONTEND)}
@@ -65,7 +65,7 @@ def main() -> None:
     if a.es_global:
         base, servicio, modelo = "CatalogoGlobal", "CatalogoServicio", f"Global<{a.clase}>(mb /*, S(1, \"COD\", \"Descripción\") */);"
     else:
-        base, servicio, modelo = "CatalogoDeEmpresa", "CatalogoDeEmpresaServicio", f"DeEmpresa<{a.clase}>(mb);"
+        base, servicio, modelo = "CatalogoDeCuenta", "CatalogoDeCuentaServicio", f"DeCuenta<{a.clase}>(mb);"
     titulo_ts = titulo.replace("\\", "\\\\").replace("'", "\\'")
 
     cambios = {
