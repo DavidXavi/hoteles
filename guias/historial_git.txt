@@ -20,3 +20,23 @@ Resultado: main igual a origin/main. Quedan sin subir docs/img/image.png e image
   git commit -m "Historial de comandos Git"
   git push origin main
 Resultado: historial en el repositorio.
+
+[08/12/2026 00:58] - Commit de la fase 6 del backend
+  git add backend
+  git commit -m "Backend: fase 6 (DependencyInjection, Program.cs, appsettings y secretos de usuario)"
+Resultado: commit b8c4207. Compila sin avisos. El csproj solo trae el UserSecretsId; la clave queda en secrets.json, fuera del repositorio.
+
+[08/12/2026 00:58] - Commit de los cambios de la guia
+  git add docs/GUIA_BACKEND.md
+  git commit -m "Guía: marcar qué se escribe y qué es lectura en la fase 6, appsettings por ambiente y quitar la clave local"
+Resultado: commit ed714ae. La clave local de hoteles_app ya no esta en la guia (sigue en el historial del commit 357a4b8; es solo local).
+
+[08/12/2026 00:58] - Subir los commits a GitHub
+  git push origin main
+Resultado: origin/main en ed714ae.
+
+[08/12/2026 01:00] - Agregar estas entradas al historial
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git: fase 6"
+  git push origin main
+Resultado: historial al dia.
