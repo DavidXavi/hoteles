@@ -1,22 +1,21 @@
 using Hoteles.Domain.Comun;
-using System;
-using System.Collections.Generic;
-using System.Text;
-using static System.Net.Mime.MediaTypeNames;
 
 namespace Hoteles.Domain.Empresas;
 
 public class Empresa : EntidadAuditable
 {
     public int Id { get; private set; }
+    public int IdCuenta { get; private set; }
     public string Ruc { get; private set; } = "";
     public string RazonSocial { get; private set; } = "";
     public bool Activo { get; private set; } = true;
 
     private Empresa() { }
 
-    public Empresa(string ruc, string razonSocial)
+    public Empresa(int idCuenta, string ruc, string razonSocial)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idCuenta);
+        IdCuenta = idCuenta;
         Ruc = Texto.Codigo(ruc);
         if (!RucValido(Ruc))
             throw new ReglaException("El RUC no es válido.", nameof(ruc));

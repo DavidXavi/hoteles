@@ -11,7 +11,10 @@ public sealed class HotelConfiguracion : IEntityTypeConfiguration<Hotel>
         builder.ToTable("hotel");
         builder.Property(x => x.Nombre).HasMaxLength(150);
         builder.Property(x => x.Direccion).HasMaxLength(250);
-        builder.HasOne<Empresa>().WithMany().HasForeignKey(x => x.IdEmpresa).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.IdEmpresa, x.Nombre }).IsUnique();
+        builder.HasOne<Empresa>().WithMany()
+            .HasForeignKey(x => new { x.IdEmpresa, x.IdCuenta })
+            .HasPrincipalKey(x => new { x.Id, x.IdCuenta })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.IdCuenta, x.Nombre }).IsUnique();
     }
 }

@@ -1,13 +1,11 @@
 using Hoteles.Domain.Comun;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Hoteles.Domain.Empresas;
 
 public class Hotel : EntidadAuditable
 {
     public int Id { get; private set; }
+    public int IdCuenta { get; private set; }
     public int IdEmpresa { get; private set; }
     public string Nombre { get; private set; } = "";
     public string Direccion { get; private set; } = "";
@@ -15,10 +13,12 @@ public class Hotel : EntidadAuditable
 
     private Hotel() { }
 
-    public Hotel(int idEmpresa, string nombre, string direccion)
+    public Hotel(Empresa empresa, string nombre, string direccion)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(idEmpresa);
-        IdEmpresa = idEmpresa;
+        ArgumentNullException.ThrowIfNull(empresa);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(empresa.Id);
+        IdCuenta = empresa.IdCuenta;
+        IdEmpresa = empresa.Id;
         Nombre = Texto.Obligatorio(nombre);
         Direccion = Texto.Obligatorio(direccion);
     }

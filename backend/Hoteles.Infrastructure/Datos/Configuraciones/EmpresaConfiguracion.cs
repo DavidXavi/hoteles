@@ -12,5 +12,7 @@ public sealed class EmpresaConfiguracion : IEntityTypeConfiguration<Empresa>
         builder.Property(x => x.Ruc).HasMaxLength(11).IsFixedLength();
         builder.Property(x => x.RazonSocial).HasMaxLength(200);
         builder.HasIndex(x => x.Ruc).IsUnique();
+        builder.HasOne<Cuenta>().WithMany().HasForeignKey(x => x.IdCuenta).OnDelete(DeleteBehavior.Restrict);
+        builder.HasAlternateKey(x => new { x.Id, x.IdCuenta });
     }
 }

@@ -11,7 +11,7 @@ public sealed class UsuarioActual(IHttpContextAccessor accesor) : IUsuarioActual
 
     public int Id => LeerEntero("sub");
     public int IdRol => LeerEntero("rol");
-    public int IdEmpresa => LeerEntero("emp");
+    public int IdCuenta => LeerEntero("cta");
 
     private int LeerEntero(string claim) =>
         int.Parse(Usuario.FindFirstValue(claim)
