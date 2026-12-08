@@ -1,4 +1,3 @@
-using Hoteles.Domain.Empresa;
 using Hoteles.Domain.Empresas;
 using Microsoft.EntityFrameworkCore;
 

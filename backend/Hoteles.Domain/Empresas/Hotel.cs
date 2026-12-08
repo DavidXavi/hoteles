@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Hoteles.Domain.Empresa;
+namespace Hoteles.Domain.Empresas;
 
 public class Hotel : EntidadAuditable
 {
