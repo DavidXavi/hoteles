@@ -51,3 +51,19 @@ Resultado: commit 391a954 en GitHub. El codigo de backend no cambio: el usuario 
   git commit -m "Historial de comandos Git: diseño de cuenta"
   git push origin main
 Resultado: historial al dia.
+[08/12/2026 16:50] - Commit del backend de las fases 4 a 6 con el diseno de cuenta
+  git add backend/... (Cuenta.cs, CuentaConfiguracion.cs y los 8 archivos actualizados)
+  git commit -m "Backend: fases 4 a 6 con cuenta (Cuenta, FK compuesta hotel-empresa, IdCuenta y claim cta)"
+Resultado: commit da87724. Compila sin avisos; codigo igual al de la guia.
+
+[08/12/2026 16:50] - Commit de las guias con las notas de venta internas
+  git add docs/GUIA_BACKEND.md reglas.md
+  git commit -m "Guías: notas de venta internas con serie elegida por cada cliente, sin envío a SUNAT"
+  git push origin main
+Resultado: commit e6601f3. Los dos commits quedaron en GitHub.
+
+[08/12/2026 16:50] - Agregar estas entradas al historial
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git: fases 4 a 6 con cuenta y notas de venta"
+  git push origin main
+Resultado: historial al dia.
