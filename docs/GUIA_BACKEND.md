@@ -628,7 +628,7 @@ psql -U postgres
 Pide la contraseña de `postgres`. Dentro de `psql`:
 
 ```sql
-CREATE ROLE hoteles_app LOGIN PASSWORD 'j@vierd764_'; -- clave provisional local
+CREATE ROLE hoteles_app LOGIN PASSWORD 'la_clave_de_la_fase_0'; -- pon la tuya; no la escribas en la guía
 CREATE DATABASE hoteles OWNER hoteles_app;
 \q
 ```
@@ -2000,7 +2000,20 @@ Listo cuando: compila.
 
 ## Fase 6. Registrar servicios y elegir el motor
 
-### Qué es la inyección de dependencias
+> Qué escribes en esta fase, y nada más:
+>
+> 1. Paso 1: `Hoteles.Infrastructure/DependencyInjection.cs`.
+> 2. Paso 2: `Hoteles.Api/Program.cs`, solo el primer bloque del paso.
+> 3. Opcional: `Hoteles.Api/Middleware/MedirTiempoMiddleware.cs` y su línea
+>    en `Program.cs`.
+> 4. Paso 3: `Hoteles.Api/appsettings.json`.
+> 5. Paso 4: la cadena con clave en secretos de usuario.
+>
+> Los títulos dicen "(escribir)" o "(solo lectura)". Los archivos marcados
+> "(no escribir todavía)" se explican aquí, pero se crean en una fase
+> posterior. Listo cuando: compila.
+
+### Qué es la inyección de dependencias (solo lectura)
 
 Una dependencia es cualquier cosa que una clase necesita para trabajar: el
 controller de hoteles necesita el `DbContext`, el login necesita el
@@ -2153,7 +2166,7 @@ contenedor arma el árbol de objetos en cada petición. Desacopla las clases
 de las implementaciones concretas, permite cambiar una implementación en un
 solo lugar y probar con dobles".
 
-### Paso 1. El registro de Infrastructure
+### Paso 1. El registro de Infrastructure (escribir)
 
 #### Hoteles.Infrastructure/DependencyInjection.cs
 
@@ -2204,7 +2217,7 @@ public static class DependencyInjection
 - Infrastructure recibe el motor y la cadena como texto y no lee la
   configuración. Así no depende de cómo la API guarda su configuración.
 
-### Paso 2. Program.cs
+### Paso 2. Program.cs (escribir)
 
 #### Hoteles.Api/Program.cs
 
@@ -2249,7 +2262,14 @@ Dos partes:
 Si falta la configuración, la aplicación se detiene al arrancar con un mensaje
 claro, en vez de fallar en la primera petición.
 
-### Qué es el pipeline y qué es un middleware
+> Lo que sigue hasta el paso 3 es teoría para entender y para entrevistas
+> (middleware, autenticación, claims, tokens, CORS, inyección de
+> dependencias). El código que aparece ahí no se agrega ahora a tu
+> `Program.cs`, salvo el ejercicio opcional del middleware. Tu `Program.cs`
+> de la fase 6 es el de arriba; lo de seguridad se agrega en la parte de
+> Seguridad.
+
+### Qué es el pipeline y qué es un middleware (solo lectura)
 
 En una entrevista, "pipeline" puede referirse a dos cosas. Si no está claro,
 pregunta cuál:
@@ -2304,7 +2324,7 @@ Si pones `UseAuthorization` antes de `UseAuthentication`, la autorización ve
 siempre un usuario anónimo y responde 401 aunque el token sea válido. Es un
 error clásico.
 
-### Ejercicio opcional: tu propio middleware (se borra en la fase 9)
+### Ejercicio opcional: tu propio middleware (escribir si quieres; se borra en la fase 9)
 
 Puedes saltártelo, pero conviene hacerlo: escribir un middleware es la mejor
 forma de entender el pipeline, y en entrevistas piden escribir uno. El código
@@ -2390,7 +2410,7 @@ Fin de las partes opcionales. En la fase 9, `UseSerilogRequestLogging` de
 Serilog hace lo mismo que `MedirTiempoMiddleware` y más, y ahí borras el tuyo
 si hiciste el ejercicio.
 
-### Middleware o filtro
+### Middleware o filtro (solo lectura)
 
 ASP.NET Core tiene otro mecanismo parecido: los filtros de MVC (como el
 `FiltroValidaPermisoMenu` de zenda).
@@ -2401,7 +2421,7 @@ ASP.NET Core tiene otro mecanismo parecido: los filtros de MVC (como el
 | Qué ve | `HttpContext`: ruta, cabeceras, cuerpo | Además, el controller, la acción, sus parámetros y el resultado |
 | Para qué | Lo que vale para todo: errores, HTTPS, autenticación, logs, compresión | Lo que depende de la acción: validar el modelo, permisos por acción, transformar el resultado |
 
-### Use, Run y Map
+### Use, Run y Map (solo lectura)
 
 | Método | Qué hace |
 |---|---|
@@ -2410,7 +2430,7 @@ ASP.NET Core tiene otro mecanismo parecido: los filtros de MVC (como el
 | `app.Map("/ruta", ...)` | Abre una rama del pipeline solo para las rutas que empiezan así. |
 | `app.UseWhen(condición, ...)` | Agrega middlewares solo cuando se cumple la condición, y luego vuelve al pipeline principal. |
 
-### Autenticación y autorización
+### Autenticación y autorización (solo lectura; el código va en la parte de Seguridad)
 
 Es de lo que más preguntan, casi siempre junto con middleware. Esta sección
 es para entenderlo; el código completo (login, refresh token, permisos) va en
@@ -2488,7 +2508,7 @@ cualquiera podría crear hoteles en una empresa ajena cambiando un número.
 Para no leer claims sueltos por todo el código, Application define qué
 necesita saber del usuario y Api lo implementa leyendo los claims:
 
-#### Hoteles.Application/Comun/IUsuarioActual.cs
+#### Hoteles.Application/Comun/IUsuarioActual.cs (no escribir todavía)
 
 ```csharp
 namespace Hoteles.Application.Comun;
@@ -2501,7 +2521,7 @@ public interface IUsuarioActual
 }
 ```
 
-#### Hoteles.Api/Seguridad/UsuarioActual.cs
+#### Hoteles.Api/Seguridad/UsuarioActual.cs (no escribir todavía)
 
 ```csharp
 using System.Globalization;
@@ -2532,6 +2552,15 @@ Se registra en `Program.cs`:
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 ```
+
+> Todavía no lo agregues. Esta sección explica cómo funciona; no es un paso
+> de la fase 6. `UsuarioActual` lee los claims `sub`, `rol` y `emp` del token,
+> y aún no hay login ni JWT: cualquier consulta que pida la empresa fallaría
+> con "El token no trae el claim emp". En la fase 6, `Program.cs` queda como
+> el del paso 2. En la fase 8 se registra `UsuarioDesarrollo` (empresa fija,
+> solo en Development), y `UsuarioActual` lo reemplaza cuando se haga la
+> parte de Seguridad. Cuando toque, estas dos líneas van antes de
+> `builder.Build()`, junto a los demás `builder.Services`.
 
 Por qué así:
 
@@ -3076,7 +3105,7 @@ size of at least '256' bits`. Si la clave se filtra, cualquiera puede
 fabricar tokens de administrador: se cambia, y todos los tokens de acceso
 vigentes dejan de servir.
 
-#### Hoteles.Infrastructure/Seguridad/GeneradorTokens.cs
+#### Hoteles.Infrastructure/Seguridad/GeneradorTokens.cs (no escribir todavía)
 
 ```csharp
 using System.Buffers.Text;
@@ -3405,7 +3434,7 @@ consultas de milisegundos.
 
 En Application, una carpeta `Sistema` con un archivo por consulta:
 
-#### Hoteles.Application/Sistema/ResumenSesiones.cs
+#### Hoteles.Application/Sistema/ResumenSesiones.cs (no escribir todavía)
 
 ```csharp
 using Hoteles.Application.Comun;
@@ -3469,7 +3498,7 @@ public sealed class ResumenSesiones(IAppDbContext db, TimeProvider reloj)
   traduce el constructor del record al final, pero no sabe leer sus
   propiedades dentro de la consulta.
 
-#### Hoteles.Api/Controllers/SistemaController.cs
+#### Hoteles.Api/Controllers/SistemaController.cs (no escribir todavía)
 
 ```csharp
 using Hoteles.Application.Sistema;
@@ -3520,7 +3549,7 @@ guardan; se agregan con una tabla `intento_login` cuando sistemas los
 necesite) y que el superadministrador lea con un usuario de base de solo
 lectura.
 
-### CORS
+### CORS (solo lectura)
 
 CORS (Cross-Origin Resource Sharing) es la forma en que el servidor le dice
 al navegador qué otros sitios pueden leer sus respuestas.
@@ -3635,7 +3664,7 @@ Por qué cada parte:
 | `WithMethods` y `WithHeaders` cerrados | Solo lo que el frontend usa de verdad. `AllowAnyHeader` también funcionaría, pero listar es más claro. |
 | `UseCors` antes de `UseAuthentication` | El preflight no lleva token. Probado con .NET 11: con `UseCors` después de `UseAuthorization`, el `FallbackPolicy` responde 401 al `OPTIONS`, sin header de CORS, y el navegador lo muestra como error de CORS. En el orden correcto, hasta un 401 lleva el header y el frontend puede leerlo y refrescar el token. |
 
-### Paso 3. appsettings.json
+### Paso 3. appsettings.json (escribir)
 
 #### Hoteles.Api/appsettings.json
 
@@ -3661,7 +3690,51 @@ Por qué cada parte:
 Cambiar de motor es cambiar `"Motor"` a `"SqlServer"`. La cadena de
 PostgreSQL no tiene contraseña a propósito: este archivo se sube a Git.
 
-### Paso 4. La contraseña en secretos de usuario
+#### Qué vale en local y qué en producción
+
+ASP.NET Core siempre lee `appsettings.json` y después
+`appsettings.{Ambiente}.json`, que pisa al primero. El ambiente sale de la
+variable `ASPNETCORE_ENVIRONMENT`: en tu PC Visual Studio pone `Development`
+(desde `Properties/launchSettings.json`); en el servidor no se define y vale
+`Production`.
+
+| Clave de `appsettings.json` | En local | En producción |
+|---|---|---|
+| `BaseDatos:Motor` | Se usa tal cual | Se usa tal cual. Si el servidor usa otro motor, variable `BaseDatos__Motor` |
+| `ConnectionStrings:PostgreSql` | No se usa así: los secretos de usuario la reemplazan con la versión que trae clave (paso 4) | No se usa así: la reemplaza la variable de entorno `ConnectionStrings__PostgreSql`, con su host y su clave |
+| `ConnectionStrings:SqlServer` | Se usa si `Motor` es `SqlServer`. `Trusted_Connection` entra con tu usuario de Windows, sin clave | Igual que la de PostgreSQL: variable `ConnectionStrings__SqlServer` con usuario y clave |
+| `Logging` | Se usa, salvo lo que cambie `appsettings.Development.json` | Se usa. En la fase 9 Serilog lo reemplaza |
+| `AllowedHosts` | Se usa | Se usa. Puedes restringirlo al dominio con `AllowedHosts=hoteles.midominio.com` |
+
+En resumen: `appsettings.json` sirve para los dos ambientes y solo guarda lo
+que no es secreto. Lo que cambia por ambiente y es secreto (la clave) nunca
+está en un archivo del repositorio:
+
+| Dónde corre | De dónde sale la clave | Cómo se define |
+|---|---|---|
+| Tu PC | Secretos de usuario | Paso 4 |
+| IIS | Variable de entorno del pool | `GUIA_DESPLIEGUE.md`, parte B |
+| Docker | Variable `environment` del compose, que lee `.env` del servidor | `GUIA_DESPLIEGUE.md`, parte C |
+
+En la variable, los dos puntos de la clave se escriben como dos guiones
+bajos: `ConnectionStrings:PostgreSql` pasa a `ConnectionStrings__PostgreSql`.
+Por ejemplo, en Docker:
+
+```yaml
+environment:
+  ConnectionStrings__PostgreSql: Host=db;Database=hoteles;Username=hoteles_app;Password=${DB_CLAVE_APP}
+```
+
+¿Y un `appsettings.Production.json`? Sirve, y se lee solo en el servidor,
+pero también se sube a Git: nunca lleva claves. Créalo solo cuando haya algo
+de producción que no sea secreto (por ejemplo, otro nivel de log). Hoy no
+hace falta. El nombre debe ser exacto: `appsettings.Production.json`; con
+otro nombre no se lee y no hay aviso.
+
+No pongas `ASPNETCORE_ENVIRONMENT=Development` en el servidor: mostraría
+Scalar y los detalles de los errores a cualquiera.
+
+### Paso 4. La contraseña en secretos de usuario (escribir)
 
 Los secretos de usuario guardan valores fuera de la carpeta del proyecto (en
 `%APPDATA%\Microsoft\UserSecrets`), así nunca llegan a Git.
@@ -3681,7 +3754,7 @@ Por consola, desde `hoteles\backend`:
 
 ```powershell
 dotnet user-secrets init --project Hoteles.Api
-dotnet user-secrets set "ConnectionStrings:PostgreSql" "Host=localhost;Port=5432;Database=hoteles;Username=hoteles_app;Password=la_clave_de_la_fase_0" --project Hoteles.Api
+dotnet user-secrets set "ConnectionStrings:PostgreSql" "Host=localhost;Port=5432;Database=hoteles;Username=hoteles_app;Password=j@vierd764_" --project Hoteles.Api
 ```
 
 Al arrancar, ASP.NET Core lee la configuración en este orden, y cada fuente
