@@ -40,3 +40,14 @@ Resultado: origin/main en ed714ae.
   git commit -m "Historial de comandos Git: fase 6"
   git push origin main
 Resultado: historial al dia.
+[08/12/2026 01:10] - Commit de las guias con el diseno de cuenta (varios RUC por cliente)
+  git add docs/GUIA_BACKEND.md docs/GUIA_CATALOGOS.md scripts/nuevo_catalogo.py
+  git commit -m "Guías: cuenta arriba de empresa (varios RUC por cliente), filtro por id_cuenta y claim cta"
+  git push origin main
+Resultado: commit 391a954 en GitHub. El codigo de backend no cambio: el usuario actualiza sus fases 4 y 5.
+
+[08/12/2026 01:10] - Agregar esta entrada al historial
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git: diseño de cuenta"
+  git push origin main
+Resultado: historial al dia.
