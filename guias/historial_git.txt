@@ -67,3 +67,20 @@ Resultado: commit e6601f3. Los dos commits quedaron en GitHub.
   git commit -m "Historial de comandos Git: fases 4 a 6 con cuenta y notas de venta"
   git push origin main
 Resultado: historial al dia.
+
+[09/12/2026 00:34] - Commit del backend de las fases 7 a 10
+  git add backend
+  git commit -m "Backend: fases 7 a 10 (migraciones, DatosDemo, endpoints de hoteles con user-jwts, Serilog, filtro por cuenta, auditoría y errores de la base)"
+Resultado: commit 73ba379. Sin claves: la cadena con contraseña sigue en los secretos de usuario.
+
+[09/12/2026 00:34] - Commit de las guias
+  git add docs/GUIA_BACKEND.md docs/PASOS_BACKEND.md
+  git commit -m "Guías: PASOS_BACKEND, token de desarrollo con user-jwts, correcciones de las fases 9 y 10, fase 12 (CRUD de hoteles) y pendiente de hora peruana"
+  git push origin main
+Resultado: commit 78891f9. Los dos commits quedaron en GitHub. docs/img/image.png (captura de Scalar) no se subio.
+
+[09/12/2026 00:34] - Agregar estas entradas al historial
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git: fases 7 a 10 y fase 12"
+  git push origin main
+Resultado: historial al dia.
