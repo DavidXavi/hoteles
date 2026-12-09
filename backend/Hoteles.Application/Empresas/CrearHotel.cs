@@ -11,7 +11,7 @@ public sealed record CrearHotelPedido(
     [Required, StringLength(150)] string Nombre,
     [Required, StringLength(250)] string Direccion);
 
-public sealed record HotelDto(int Id, int IdEmpresa, string Nombre, string Direccion);
+public sealed record HotelDto(int Id, int IdEmpresa, string Nombre, string Direccion, bool Activo);
 
 public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario)
 {
@@ -29,6 +29,6 @@ public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario)
         var hotel = new Hotel(empresa, nombre, pedido.Direccion);
         db.Hoteles.Add(hotel);
         await db.SaveChangesAsync(ct);
-        return Resultado.Ok(new HotelDto(hotel.Id, hotel.IdEmpresa, hotel.Nombre, hotel.Direccion));
+        return Resultado.Ok(new HotelDto(hotel.Id, hotel.IdEmpresa, hotel.Nombre, hotel.Direccion, hotel.Activo));
     }
 }

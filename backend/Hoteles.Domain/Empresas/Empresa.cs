@@ -2,7 +2,7 @@ using Hoteles.Domain.Comun;
 
 namespace Hoteles.Domain.Empresas;
 
-public class Empresa : EntidadAuditable
+public class Empresa : EntidadAuditable, IPerteneceACuenta
 {
     public int Id { get; private set; }
     public int IdCuenta { get; private set; }

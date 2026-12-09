@@ -2,7 +2,7 @@ using Hoteles.Domain.Comun;
 
 namespace Hoteles.Domain.Empresas;
 
-public class Hotel : EntidadAuditable
+public class Hotel : EntidadAuditable, IPerteneceACuenta
 {
     public int Id { get; private set; }
     public int IdCuenta { get; private set; }
@@ -22,4 +22,13 @@ public class Hotel : EntidadAuditable
         Nombre = Texto.Obligatorio(nombre);
         Direccion = Texto.Obligatorio(direccion);
     }
+    public void Editar(string nombre, string direccion)
+    {
+        Nombre = Texto.Obligatorio(nombre);
+        Direccion = Texto.Obligatorio(direccion);
+    }
+
+    public void Desactivar() => Activo = false;
+
+    public void Restablecer() => Activo = true;
 }

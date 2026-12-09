@@ -35,13 +35,15 @@ try
 
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddScoped<IContextoAuditoria, ContextoAuditoriaHttp>();
-    builder.Services.AddExceptionHandler<ManejadorReglas>();
     builder.Services.AddExceptionHandler<ManejadorBaseDatos>();
 
     builder.Services.AddAuthentication().AddJwtBearer(o => o.MapInboundClaims = false);   // fase 8
     builder.Services.AddHttpContextAccessor();                   // fase 8
     builder.Services.AddScoped<IUsuarioActual, UsuarioActual>(); // fase 8
     builder.Services.AddScoped<CrearHotel>();                    // fase 8
+    builder.Services.AddScoped<ListarHoteles>();                 // fase 12
+    builder.Services.AddScoped<EditarHotel>();                   // fase 12
+    builder.Services.AddScoped<CambiarEstadoHotel>();            // fase 12
 
     var app = builder.Build();
 
