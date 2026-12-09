@@ -84,3 +84,14 @@ Resultado: commit 78891f9. Los dos commits quedaron en GitHub. docs/img/image.pn
   git commit -m "Historial de comandos Git: fases 7 a 10 y fase 12"
   git push origin main
 Resultado: historial al dia.
+
+[09/12/2026 17:18] - Commit del backend de la fase 12
+  git add backend
+  git commit -m "Backend: fase 12 (CRUD de hoteles) y filtro por cuenta en Hotel y Empresa"
+Resultado: commit 40550a7. docs/img/image.png no se subio.
+
+[09/12/2026 17:18] - Agregar estas entradas al historial y subir
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git: fase 12"
+  git push origin main
+Resultado: los dos commits quedaron en GitHub.
