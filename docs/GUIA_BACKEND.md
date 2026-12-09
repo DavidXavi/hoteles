@@ -4,6 +4,10 @@ Esta guía es para escribir el backend a mano en Visual Studio y entender cada
 paso. No copies y pegues sin leer: cada fase explica qué haces y por qué, y
 cierra con preguntas de entrevista para que te pongas a prueba.
 
+Si solo quieres saber qué hacer, sin la explicación, sigue
+[PASOS_BACKEND.md](PASOS_BACKEND.md): tiene la lista de pasos de cada fase,
+con un enlace al código y a la explicación de esta guía.
+
 Cada fase tiene:
 
 - Qué vas a hacer y por qué.
@@ -96,10 +100,12 @@ hoteles/                                   un repositorio de Git propio
         IUsuarioActual.cs                  (fase 6)
         IContextoAuditoria.cs              quién, desde dónde y en qué petición (fase 10)
         Resultado.cs                       éxito con dato o error con mensaje (fase 8)
-        Pagina.cs                          listas paginadas (después)
         PaginaCursor.cs                    paginación por cursor para tablas grandes (fase 11)
       Empresas/
         CrearHotel.cs                      primer caso de uso (fase 8)
+        ListarHoteles.cs                   filtros y páginas (fase 12)
+        EditarHotel.cs                     (fase 12)
+        CambiarEstadoHotel.cs              eliminar y restablecer (fase 12)
       Correos/                             plantillas y envío de correos (después)
       Catalogos/
         CatalogoServicio.cs                (GUIA_CATALOGOS)
@@ -168,8 +174,7 @@ hoteles/                                   un repositorio de Git propio
         PermisoRequisito.cs                módulo y acción que pide el endpoint
         PermisoPolicyProvider.cs           arma la política "reservas.crear" al vuelo
         PermisoHandler.cs                  lee el rol del token y decide si pasa
-        UsuarioActual.cs                   implementa IUsuarioActual con los claims
-        UsuarioDesarrollo.cs               usuario fijo, solo en Development, hasta Seguridad (fase 8)
+        UsuarioActual.cs                   implementa IUsuarioActual con los claims (se registra en la fase 8)
         ContextoAuditoriaHttp.cs           implementa IContextoAuditoria con la petición (fase 10)
       Hubs/
         HotelHub.cs                        SignalR (después)
@@ -2674,10 +2679,10 @@ builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 > de la fase 6. `UsuarioActual` lee los claims `sub`, `rol` y `cta` del token,
 > y aún no hay login ni JWT: cualquier consulta que pida la cuenta fallaría
 > con "El token no trae el claim cta". En la fase 6, `Program.cs` queda como
-> el del paso 2. En la fase 8 se registra `UsuarioDesarrollo` (cuenta fija,
-> solo en Development), y `UsuarioActual` lo reemplaza cuando se haga la
-> parte de Seguridad. Cuando toque, estas dos líneas van antes de
-> `builder.Build()`, junto a los demás `builder.Services`.
+> el del paso 2. En la fase 8 se registra, y mientras no haya login se
+> prueba con un token de desarrollo de `dotnet user-jwts`. Cuando toque,
+> estas dos líneas van antes de `builder.Build()`, junto a los demás
+> `builder.Services`.
 
 Por qué así:
 
@@ -4144,7 +4149,20 @@ Una migración es una clase C# que describe un cambio en la base (crear la
 tabla `hotel`, agregar una columna). EF Core la genera comparando tus
 entidades con la última foto del modelo (el archivo `AppDbContextModelSnapshot`).
 
-### En Visual Studio
+> Qué haces en esta fase, y nada más:
+>
+> 1. En Visual Studio: generar la migración de PostgreSQL, aplicarla y
+>    generar la de SQL Server (sin aplicarla).
+> 2. Opcional: `Hoteles.Infrastructure/Datos/DatosDemo.cs` y sus dos líneas
+>    en `Program.cs`.
+>
+> "Por consola" es lo mismo que el punto 1, para quien no usa Visual
+> Studio. `DatosIniciales.cs` y el comando `crear-superadmin` se explican
+> aquí, pero se escriben en la parte de Seguridad, cuando exista la entidad
+> `Usuario`. Listo cuando: `Update-Database` dice "Done." y las tablas
+> `cuenta`, `empresa` y `hotel` están en la base.
+
+### En Visual Studio (ejecutar)
 
 1. Revisa que `Hoteles.Api` sea el proyecto de inicio (en negrita en el
    Explorador de soluciones).
@@ -4172,7 +4190,7 @@ Genera la de SQL Server cada vez que generes la de PostgreSQL, así los dos
 motores quedan al día. Para generarla no hace falta tener SQL Server
 instalado; solo para aplicarla con `Update-Database`.
 
-### Por consola
+### Por consola (solo si no usas Visual Studio)
 
 Desde `hoteles\backend`:
 
@@ -4184,7 +4202,7 @@ dotnet ef migrations add Inicial --project Hoteles.Migrations.SqlServer --startu
 
 Lo que va después del `--` suelto se pasa a la aplicación.
 
-### Qué se creó
+### Qué se creó (solo lectura)
 
 En `Hoteles.Migrations.PostgreSql/Migrations/`:
 
@@ -4205,7 +4223,7 @@ Para ver el SQL sin aplicarlo (útil para pasarlo a un DBA):
 Script-Migration -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.Api
 ```
 
-### Errores comunes
+### Errores comunes (solo lectura)
 
 | Error | Causa | Solución |
 |---|---|---|
@@ -4237,7 +4255,7 @@ aparecen `cuenta`, `empresa`, `hotel` y `__EFMigrationsHistory`.
 
 </details>
 
-### Datos iniciales
+### Datos iniciales (solo lectura, salvo DatosDemo)
 
 Al levantar el sistema por primera vez, la base necesita algunos datos para
 funcionar: tipos de documento, el usuario "sistema", un administrador. No
@@ -4263,7 +4281,7 @@ Dos reglas que salen de la tabla:
   que, después de la semilla con ids 1 y 2, el siguiente registro creado por
   la aplicación recibe el 3 sin chocar.
 
-#### Hoteles.Infrastructure/Datos/DatosDemo.cs
+#### Hoteles.Infrastructure/Datos/DatosDemo.cs (escribir, opcional)
 
 ```csharp
 using Hoteles.Domain.Empresas;
@@ -4299,7 +4317,7 @@ public static class DatosDemo
 }
 ```
 
-En `Program.cs`, después de `var app = builder.Build();`:
+En `Program.cs` (escribir), después de `var app = builder.Build();`:
 
 ```csharp
 if (app.Environment.IsDevelopment())
@@ -4326,8 +4344,21 @@ Por qué así:
   cómodo en tu PC, pero en producción las aplica el script idempotente (GUIA_DESPLIEGUE).
 - Los RUC `20100000009` y `20200000006` cumplen el dígito verificador de
   `Empresa.RucValido`. Son solo para tu base local.
+- No ejecutas nada aparte: los datos se cargan solos cuando arrancas la API
+  (F5).
+- Hasta la fase 10 las filas quedan con `usuario_crea = 0` y `fecha_crea =
+  -infinity`, porque todavía no hay quien llene la auditoría. Es normal.
+  Después de la fase 10, deshaz todas las migraciones (borra las tablas, no
+  la base) y aplícalas de nuevo, para que la demo se cargue con la auditoría
+  llena. No uses `Drop-Database`: `hoteles_app` no tiene permiso `CREATEDB`
+  y no podría volver a crear la base.
 
-#### Comandos de la API, como en izitax y trel
+  ```powershell
+  Update-Database 0 -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.Api
+  Update-Database -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.Api
+  ```
+
+#### Comandos de la API, como en izitax y trel (solo lectura)
 
 izitax y trel no usan un script SQL para los datos iniciales. Usan programas
 que el mismo proyecto ejecuta:
@@ -4348,9 +4379,10 @@ dotnet run --project Hoteles.Api -- crear-superadmin
 ```
 
 Cuando recibe ese argumento, la API crea el superadministrador y termina sin
-levantar el servidor web.
+levantar el servidor web. No lo ejecutes todavía: necesita la entidad
+`Usuario`, que llega en la parte de Seguridad.
 
-#### Hoteles.Infrastructure/Datos/DatosIniciales.cs (cuando exista la entidad Usuario)
+#### Hoteles.Infrastructure/Datos/DatosIniciales.cs (no escribir todavía: cuando exista la entidad Usuario)
 
 ```csharp
 using Hoteles.Domain.Seguridad;
@@ -4471,6 +4503,24 @@ usan.
 
 ## Fase 8. El primer endpoint
 
+> Qué escribes en esta fase, y nada más:
+>
+> 1. Paso 1: `Hoteles.Api/Controllers/HotelesController.cs` con `Listar`, y
+>    probarlo en Scalar.
+> 2. Paso 2: `Hoteles.Application/Comun/Resultado.cs`,
+>    `Hoteles.Application/Empresas/CrearHotel.cs`,
+>    `Hoteles.Api/Middleware/ManejadorReglas.cs`, el paquete
+>    `Microsoft.AspNetCore.Authentication.JwtBearer`, las líneas nuevas de
+>    `Program.cs`, `[Authorize]` y la acción `Crear` en `HotelesController`,
+>    y un token de desarrollo con `dotnet user-jwts`.
+>
+> Entre los dos pasos hay teoría (métodos HTTP, códigos de estado, JSON y
+> OWASP), marcada "(solo lectura)". Listo cuando: `GET /api/hoteles`
+> devuelve los hoteles y `POST /api/hoteles` crea uno (201) y rechaza el
+> nombre repetido (409).
+
+### Paso 1. Listar hoteles (escribir)
+
 #### Hoteles.Api/Controllers/HotelesController.cs
 
 ```csharp
@@ -4509,7 +4559,7 @@ Este controller lee directo del contexto porque solo lista. Cuando haya reglas
 (crear una reserva), la lógica va en un caso de uso de Application y el
 controller solo lo llama.
 
-### Probarlo
+### Probarlo (hacer)
 
 1. Inserta un dato de prueba en psql (todavía no hay endpoint para crear):
 
@@ -4533,7 +4583,7 @@ Por consola: `dotnet run --project Hoteles.Api` y abre la misma dirección.
 
 Listo cuando: Scalar muestra el hotel.
 
-### Métodos HTTP
+### Métodos HTTP (solo lectura)
 
 El método dice qué quiere hacer la petición con el recurso de la URL. Son
 los que define el estándar (RFC 9110, más PATCH en RFC 5789):
@@ -4652,7 +4702,7 @@ Lo que respondió cada llamada, probado con .NET 11:
 | `HEAD /api/habitaciones` | 405: en ASP.NET Core, `[HttpGet]` no atiende HEAD; haría falta `[HttpHead]` |
 | `GET /api/nada` | 404 con token. Sin token, 401: con la `FallbackPolicy` del login, la API ni siquiera revela qué rutas existen |
 
-### Códigos de estado
+### Códigos de estado (solo lectura)
 
 El código de la respuesta dice cómo salió la petición. El primer dígito es la
 familia:
@@ -4718,7 +4768,7 @@ Tres decisiones de este sistema que te pueden preguntar:
   `status` y `traceId`. El frontend lee siempre la misma forma, y el
   `traceId` permite encontrar la petición en el log.
 
-### JSON, DTO y OWASP
+### JSON, DTO y OWASP (solo lectura)
 
 ##### Serializar, validar y sanitizar
 
@@ -4802,13 +4852,15 @@ envoltorio y la del 400 automático de `[ApiController]`. Aquí:
 | Lista paginada | `Pagina<T>`, que sí agrega un dato: el total |
 | Error | ProblemDetails con 400, 404 o 409, la misma forma en toda la API |
 
-##### Resultado: el caso de uso dice si salió bien
+### Paso 2. Crear hoteles (escribir)
+
+#### Resultado: el caso de uso dice si salió bien
 
 Un caso de uso tiene dos tipos de final: salió bien, con un dato, o no se
 pudo por una razón que el usuario debe leer ("ya existe"). Lanzar una
 excepción para eso es caro y esconde el flujo. Se devuelve un `Resultado`:
 
-#### Hoteles.Application/Comun/Resultado.cs
+#### Hoteles.Application/Comun/Resultado.cs (escribir)
 
 ```csharp
 namespace Hoteles.Application.Comun;
@@ -4849,7 +4901,7 @@ Los dos casos de error tienen su lugar:
 | Regla de la entidad | Nombre vacío, RUC inválido | La entidad, con `ReglaException` | 400, por `ManejadorReglas` |
 | Choca con lo que ya hay | El nombre ya existe | El caso de uso, consultando la base | 409, con `Resultado.Conflicto` |
 
-#### Hoteles.Application/Empresas/CrearHotel.cs
+#### Hoteles.Application/Empresas/CrearHotel.cs (escribir)
 
 ```csharp
 using System.ComponentModel.DataAnnotations;
@@ -4908,7 +4960,7 @@ public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario)
 - `[Required]` y `[StringLength]` son de `System.ComponentModel.DataAnnotations`,
   que viene con .NET: Application no depende de ASP.NET Core para declararlos.
 
-#### Hoteles.Api/Middleware/ManejadorReglas.cs
+#### Hoteles.Api/Middleware/ManejadorReglas.cs (escribir)
 
 ```csharp
 using Hoteles.Domain.Comun;
@@ -4941,49 +4993,75 @@ public sealed class ManejadorReglas(IProblemDetailsService problemas) : IExcepti
   `cancellationToken`) son los de la interfaz: con otros, la regla CA1725
   da error.
 
-`CrearHotel` pide `IUsuarioActual` para saber la cuenta. Su implementación
-real (`UsuarioActual`, fase 6) lee el token, y el login con tokens llega
-recién en la parte de Seguridad. Mientras tanto, en desarrollo se usa un
-usuario fijo:
+`CrearHotel` pide `IUsuarioActual` para saber la cuenta, y `UsuarioActual`
+(fase 6) la lee del claim `cta` del token. El login que emite tokens llega
+en la parte de Seguridad. Mientras tanto no se inventa un usuario en el
+código: .NET trae `dotnet user-jwts`, que firma tokens de prueba con los
+claims que le pidas. Así `UsuarioActual` ya es el definitivo y no queda nada
+que borrar antes de producción.
 
-#### Hoteles.Api/Seguridad/UsuarioDesarrollo.cs
+#### El token de desarrollo (hacer)
 
-```csharp
-using Hoteles.Application.Comun;
+1. Instala `Microsoft.AspNetCore.Authentication.JwtBearer` 11.0.0 en
+   `Hoteles.Api`, como los otros paquetes de la fase 3.
+2. En la terminal, dentro de `backend/Hoteles.Api`:
 
-namespace Hoteles.Api.Seguridad;
-
-// Temporal: solo en Development y hasta la parte de Seguridad (login y JWT).
-public sealed class UsuarioDesarrollo : IUsuarioActual
-{
-    public int Id => 0;
-    public int IdRol => 0;
-    public int IdCuenta => 1;
-}
+```powershell
+dotnet user-jwts create --name 1 --claim cta=1 --claim rol=1
 ```
 
-- `IdCuenta => 1` es la cuenta que crea `DatosDemo` (fase 7). Cambia el
-  número para ver cómo el filtro por cuenta de la fase 10 esconde los
-  hoteles de las otras.
-- Se registra solo en Development. En producción no existe: si alguien
-  publica antes de terminar Seguridad, la API falla en vez de dejar que
-  todos trabajen como la cuenta 1.
-- Cuando llegue Seguridad, borras esta clase y registras `UsuarioActual`.
+- `--name 1` llega como claim `sub`: el id del usuario.
+- `--claim cta=1` es la cuenta que crea `DatosDemo` (fase 7). Crea otro
+  token con `cta=2` para ver cómo la cuenta 2 no encuentra las empresas de
+  la 1.
+- Copia el `Token:` que imprime. Si lo pierdes: `dotnet user-jwts list` y
+  `dotnet user-jwts print <id>`. Vence en 3 meses.
 
-En `Program.cs`:
+  Token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1bmlxdWVfbmFtZSI6IjEiLCJzdWIiOiIxIiwianRpIjoiN2JiMWU3YjUiLCJjdGEiOiIxIiwicm9sIjoiMSIsImF1ZCI6WyJodHRwOi8vbG9jYWxob3N0OjUyMzciLCJodHRwczovL2xvY2FsaG9zdDo3MDc5Il0sIm5iZiI6MTc5Njc4NjIxMiwiZXhwIjoxODA0NTYyMjEyLCJpYXQiOjE3OTY3ODYyMTIsImlzcyI6ImRvdG5ldC11c2VyLWp3dHMifQ.ebwBRyLm0z_DcivC60z0flXU8ganAupsHYujmu96gpE
+
+Qué cambió en tu proyecto, y por qué no llega a producción:
+
+| Dónde | Qué agrega | En producción |
+|---|---|---|
+| `appsettings.Development.json` | `Authentication:Schemes:Bearer` con el emisor `dotnet-user-jwts` y las direcciones de `launchSettings.json` como audiencia | No se lee: solo carga con `ASPNETCORE_ENVIRONMENT=Development` |
+| Secretos de usuario (`secrets.json`) | La clave con que se firmó el token | No existen: están en tu perfil de Windows, no en el repositorio |
+
+En producción `AddJwtBearer` no tiene con qué validar y todo token da 401
+(probado con el mismo token y `ASPNETCORE_ENVIRONMENT=Production`). En la
+parte de Seguridad le das a `AddJwtBearer` tu propia clave y emisor; ese
+código reemplaza estos valores, y los tokens de `user-jwts` dejan de valer
+también en desarrollo, porque desde ahí usas el login.
+
+En `Program.cs` (escribir), con los `using` de `Hoteles.Api.Seguridad`,
+`Hoteles.Application.Comun` y `Hoteles.Application.Empresas`:
 
 ```csharp
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ManejadorReglas>();
-if (builder.Environment.IsDevelopment())
-    builder.Services.AddScoped<IUsuarioActual, UsuarioDesarrollo>();   // temporal, hasta Seguridad
+builder.Services.AddAuthentication().AddJwtBearer(o => o.MapInboundClaims = false);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 builder.Services.AddScoped<CrearHotel>();
 // ...
 var app = builder.Build();
 app.UseExceptionHandler();   // antes de lo demás, para atrapar todo lo que viene después
+// ...
+app.UseAuthentication();     // justo antes de UseAuthorization
+app.UseAuthorization();
 ```
 
-Y en `HotelesController`, junto a `Listar`:
+- `AddJwtBearer()` sin opciones lee `Authentication:Schemes:Bearer` de la
+  configuración, que es justo lo que escribió `user-jwts`.
+- `MapInboundClaims = false`: sin esto, .NET renombra `sub` a un nombre
+  largo de Microsoft y `UsuarioActual` no lo encuentra.
+- `AddHttpContextAccessor()`: `UsuarioActual` lo pide para leer el token de
+  la petición en curso.
+
+Y `[Authorize]` sobre la clase `HotelesController`, debajo de
+`[ApiController]` (con `using Microsoft.AspNetCore.Authorization;`). Sin
+token responde 401 en vez de un 500 por el claim que falta.
+
+Y en `HotelesController`, junto a `Listar` (escribir):
 
 ```csharp
 [HttpPost]
@@ -5001,9 +5079,8 @@ public async Task<IActionResult> Crear(CrearHotelPedido pedido, CrearHotel crear
 contenedor porque está registrado. Así el controller no tiene un constructor
 con un caso de uso por cada acción.
 
-Probado con .NET 11, las reglas de la fase 1 y un usuario fijo de la cuenta
-1 (el endpoint real necesita el token del login, que llega en la parte de
-Seguridad). La cuenta 1 tiene las empresas 1 y 2; la empresa 3 es de la
+Probado con .NET 11, las reglas de la fase 1 y un token de `user-jwts` con
+`cta=1`. Sin token, o con el token alterado en un carácter, da 401. La cuenta 1 tiene las empresas 1 y 2; la empresa 3 es de la
 cuenta 2:
 
 | Petición | Respuesta |
@@ -5018,6 +5095,29 @@ cuenta 2:
 | Nombre con solo un espacio de ancho cero (`​`) | 400 de `ManejadorReglas`: `"title":"Es obligatorio."`, `"errors":{"nombre":["Es obligatorio."]}`. Sin el manejador era 500 |
 | Un Enter real dentro del string, sin escapar | 400: `'0x0A' is invalid within a JSON string` |
 | `GET /api/hoteles` | 200, en camelCase: `[{"id":1,"nombre":"Hotel Centro",...}]` |
+
+Para mandar el token, lo más cómodo es `Hoteles.Api/Hoteles.Api.http`
+(Visual Studio muestra "Enviar solicitud" encima de cada petición). Borra
+lo que trae de la plantilla y deja:
+
+```http
+@Hoteles.Api_HostAddress = http://localhost:5237
+@token = pega_aqui_el_token
+
+GET {{Hoteles.Api_HostAddress}}/api/hoteles
+Authorization: Bearer {{token}}
+
+###
+
+POST {{Hoteles.Api_HostAddress}}/api/hoteles
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"idEmpresa":1,"nombre":"Hotel Norte","direccion":"Av. Peru 1"}
+```
+
+En Scalar también se puede: en la petición, pestaña de headers, agrega
+`Authorization` con `Bearer <token>`.
 
 <details><summary>Preguntas de entrevista</summary>
 
@@ -5120,6 +5220,12 @@ cuenta 2:
     No. Es BOLA (Broken Object Level Authorization, API1 de OWASP): el
     número puede ser de otro cliente. Antes de usarlo, se lee esa empresa con
     el filtro de la cuenta del token; si no aparece, 404.
+26. ¿Cómo pruebas una API con JWT si todavía no tienes login?
+    Con `dotnet user-jwts create --claim ...`: firma un token de prueba y
+    deja la clave en los secretos de usuario y el emisor en
+    `appsettings.Development.json`. El código que lee el token es el
+    definitivo, sin clases falsas que haya que borrar, y en producción ese
+    token no vale porque esa configuración no existe allí.
 
 </details>
 
@@ -5275,8 +5381,9 @@ try
     builder.Services.AddOpenApi();
     builder.Services.AddProblemDetails();                        // fase 8
     builder.Services.AddExceptionHandler<ManejadorReglas>();     // fase 8
-    if (builder.Environment.IsDevelopment())
-        builder.Services.AddScoped<IUsuarioActual, UsuarioDesarrollo>();   // fase 8, temporal
+    builder.Services.AddAuthentication().AddJwtBearer(o => o.MapInboundClaims = false);   // fase 8
+    builder.Services.AddHttpContextAccessor();                   // fase 8
+    builder.Services.AddScoped<IUsuarioActual, UsuarioActual>(); // fase 8
     builder.Services.AddScoped<CrearHotel>();                    // fase 8
 
     var app = builder.Build();
@@ -5294,6 +5401,7 @@ try
     }
 
     app.UseHttpsRedirection();
+    app.UseAuthentication();                                     // fase 8
     app.UseAuthorization();
     app.MapControllers();
 
@@ -5397,12 +5505,27 @@ Reemplaza la sección `"Logging"` por `"Serilog"`. Con Serilog la sección
 
 #### Hoteles.Api/appsettings.Development.json
 
+Reemplaza `Logging` por `Serilog` y deja intacta la sección
+`Authentication` que escribió `dotnet user-jwts` en la fase 8. Si la borras,
+todo token da 401 con `"The signature key was not found"`.
+
 ```json
 {
   "Serilog": {
     "MinimumLevel": {
       "Override": {
         "Microsoft.EntityFrameworkCore.Database.Command": "Information"
+      }
+    }
+  },
+  "Authentication": {
+    "Schemes": {
+      "Bearer": {
+        "ValidAudiences": [
+          "http://localhost:5237",
+          "https://localhost:7079"
+        ],
+        "ValidIssuer": "dotnet-user-jwts"
       }
     }
   }
@@ -6078,6 +6201,21 @@ Update-Database -Project Hoteles.Migrations.PostgreSql -StartupProject Hoteles.A
 ```
 
 Crea la tabla `auditoria_cambio` con su índice.
+
+Antes de aplicarla, corrige el `Down` de la migración de PostgreSQL
+(`..._Auditoria.cs` en `Hoteles.Migrations.PostgreSql`). EF Core lo genera
+en mal orden: borra la collation (`AlterDatabase()` con
+`OldAnnotation("Npgsql:CollationDefinition:sin_mayusculas", ...)`) antes de
+quitarla de las columnas, y PostgreSQL responde `2BP01: no se puede
+eliminar ordenamiento (collation) sin_mayusculas porque otros objetos
+dependen de él`. Mueve ese bloque `AlterDatabase()` al final del `Down`,
+después de todos los `AlterColumn`. El `Up` está bien.
+
+Por qué importa aunque nunca deshagas en producción: `Update-Database 0`
+(o volver a una migración anterior en tu PC) usa el `Down`. Una migración
+cuyo `Down` falla te deja sin forma de retroceder. Revisa siempre el `Down`
+que genera EF, no solo el `Up`. La migración corre en una transacción, así
+que si falla no deja nada a medias.
 
 ### Paso 9. Probarlo
 
@@ -6802,6 +6940,453 @@ leer un plan de ejecución.
 
 ---
 
+## Fase 12. CRUD completo de hoteles
+
+> Qué escribes en esta fase, y nada más:
+>
+> 1. Los métodos `Editar`, `Desactivar` y `Restablecer` en `Hotel.cs`.
+> 2. `Activo` en `HotelDto` (en `CrearHotel.cs`).
+> 3. Tres casos de uso nuevos en `Hoteles.Application/Empresas`:
+>    `ListarHoteles.cs`, `EditarHotel.cs` y `CambiarEstadoHotel.cs`.
+> 4. `HotelesController` completo y tres líneas en `Program.cs`.
+>
+> No hay migración: no cambia ninguna tabla. Listo cuando: listar con filtros
+> y páginas, ver, crear, editar, eliminar y restablecer responden lo de la
+> tabla del paso 8, y al editar queda una fila en `auditoria_cambio`.
+
+Este CRUD es la plantilla de los módulos que vienen (habitaciones,
+huéspedes, productos): mismas rutas, mismos códigos, mismo reparto entre
+controller y casos de uso.
+
+| Método y ruta | Acción | Quién la hace | Responde |
+|---|---|---|---|
+| `GET /api/hoteles?idEmpresa=&nombre=&activo=&pagina=&tamano=` | Listar con filtros y páginas | `ListarHoteles` | 200 con `{ items, total }` |
+| `GET /api/hoteles/{id}` | Ver uno | El controller, directo | 200 o 404 |
+| `POST /api/hoteles` | Crear | `CrearHotel` (fase 8) | 201, 404 o 409 |
+| `PUT /api/hoteles/{id}` | Editar nombre y dirección | `EditarHotel` | 200, 404 o 409 |
+| `DELETE /api/hoteles/{id}` | Eliminar (lógico: `activo = false`) | `CambiarEstadoHotel` | 204 o 404 |
+| `POST /api/hoteles/{id}/restablecer` | Volver a activar | `CambiarEstadoHotel` | 204 o 404 |
+
+Los nombres de las acciones son los permisos que pide `reglas.md` para cada
+rol: ver, crear, editar, eliminar y restablecer. En la parte de Seguridad,
+cada acción recibe su `[Authorize(Policy = "hoteles.editar")]`.
+
+### Antes de empezar: el filtro por cuenta (hacer)
+
+Abre `Hotel.cs` y `Empresa.cs`. La primera línea de la clase debe ser:
+
+```csharp
+public class Hotel : EntidadAuditable, IPerteneceACuenta
+public class Empresa : EntidadAuditable, IPerteneceACuenta
+```
+
+Sin `IPerteneceACuenta`, el bucle de `AppDbContext` (fase 10) no encuentra
+ninguna entidad que filtrar, todo compila y la API funciona, pero cualquier
+token ve y edita los hoteles de todas las cuentas. Es BOLA (API1 de OWASP), y
+no lo nota nadie hasta que otra cuenta tiene datos. La prueba del paso 8 con
+un token de la cuenta 2 lo detecta.
+
+### Paso 1. Los métodos del hotel (escribir)
+
+En `Hoteles.Domain/Empresas/Hotel.cs`, después del constructor:
+
+```csharp
+    public void Editar(string nombre, string direccion)
+    {
+        Nombre = Texto.Obligatorio(nombre);
+        Direccion = Texto.Obligatorio(direccion);
+    }
+
+    public void Desactivar() => Activo = false;
+
+    public void Restablecer() => Activo = true;
+```
+
+- Las propiedades tienen `private set`: nadie de afuera escribe
+  `hotel.Nombre = ""`. Solo se cambian por estos métodos, que limpian y
+  validan igual que el constructor. Es el "dominio rico" del Mapa.
+- `Editar` no cambia la empresa. Un hotel que pasa a otro RUC cambia sus
+  series y sus comprobantes; eso será un caso de uso aparte, si algún día
+  hace falta.
+- Eliminar es lógico: el hotel tendrá habitaciones, reservas y ventas que
+  deben seguir mostrando su nombre. Borrar la fila rompería ese historial.
+
+### Paso 2. Activo en HotelDto (escribir)
+
+En `CrearHotel.cs`, `HotelDto` gana `Activo`, y el `return` de `Ejecutar` lo
+llena:
+
+```csharp
+public sealed record HotelDto(int Id, int IdEmpresa, string Nombre, string Direccion, bool Activo);
+```
+
+```csharp
+        return Resultado.Ok(new HotelDto(hotel.Id, hotel.IdEmpresa, hotel.Nombre, hotel.Direccion, hotel.Activo));
+```
+
+Un solo DTO para crear, ver y editar. Si mañana agregas un campo al hotel, lo
+agregas en un solo lugar y sale igual en las tres respuestas.
+
+### Paso 3. Listar con filtros y páginas (escribir)
+
+#### Hoteles.Application/Empresas/ListarHoteles.cs
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Comun;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Empresas;
+
+public sealed record ListarHotelesFiltro(
+    int? IdEmpresa = null,
+    string? Nombre = null,
+    bool? Activo = null,
+    [Range(1, int.MaxValue)] int Pagina = 1,
+    [Range(1, 100)] int Tamano = 20);
+
+public sealed record HotelFila(int Id, int IdEmpresa, string RazonSocial, string Nombre, string Direccion, bool Activo);
+
+public sealed class ListarHoteles(IAppDbContext db)
+{
+    public async Task<Pagina<HotelFila>> Ejecutar(ListarHotelesFiltro filtro, CancellationToken ct)
+    {
+        var hoteles = db.Hoteles.AsNoTracking();
+        if (filtro.IdEmpresa is int idEmpresa)
+            hoteles = hoteles.Where(h => h.IdEmpresa == idEmpresa);
+        var nombre = Texto.Linea(filtro.Nombre);
+        if (nombre.Length > 0)
+            hoteles = hoteles.Where(h => h.Nombre.Contains(nombre));
+        if (filtro.Activo is bool activo)
+            hoteles = hoteles.Where(h => h.Activo == activo);
+
+        var total = await hoteles.CountAsync(ct);
+        var items = await hoteles
+            .OrderBy(h => h.Nombre).ThenBy(h => h.Id)
+            .Skip((filtro.Pagina - 1) * filtro.Tamano)
+            .Take(filtro.Tamano)
+            .Join(db.Empresas, h => h.IdEmpresa, e => e.Id,
+                (h, e) => new HotelFila(h.Id, h.IdEmpresa, e.RazonSocial, h.Nombre, h.Direccion, h.Activo))
+            .ToListAsync(ct);
+        return new Pagina<HotelFila>(items, total);
+    }
+}
+```
+
+- Cada `Where` se agrega solo si el filtro vino. Todo sigue siendo una
+  consulta (`IQueryable`) hasta `ToListAsync`: EF Core arma un único SQL con
+  los filtros que haya.
+- `Contains` con la collation `sin_mayusculas` (fase 10) busca sin importar
+  mayúsculas: `nombre=CENTRO` encuentra "Hotel Centro".
+- Los valores por defecto del `record` (`Pagina = 1`, `Tamano = 20`) se usan
+  cuando la URL no los trae. `[Range(1, 100)]` impide pedir un millón de
+  filas de golpe: `tamano=500` da 400.
+- `ThenBy(h => h.Id)`: dos hoteles con el mismo nombre en distintas cuentas
+  no se ven, pero el orden debe ser estable igual. Sin un desempate único, un
+  registro puede salir en dos páginas o en ninguna.
+- `CountAsync` cuenta antes de paginar: el frontend necesita el total para
+  dibujar "página 2 de 5".
+- El orden y la paginación van antes del `Join` y de crear `HotelFila`. EF
+  Core 11 no traduce un `OrderBy` sobre un `record` armado en la proyección
+  (da 500). Primero se ordena por columnas, después se arma el resultado.
+- `Join` con `Empresas` trae la razón social. El filtro por cuenta se aplica
+  a las dos tablas solo.
+- `Skip`/`Take` está bien para cientos de hoteles. Para tablas de millones
+  (reservas), la fase 11 usa cursor en vez de páginas numeradas.
+
+### Paso 4. Editar (escribir)
+
+#### Hoteles.Application/Empresas/EditarHotel.cs
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Hoteles.Application.Comun;
+using Hoteles.Domain.Comun;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Application.Empresas;
+
+public sealed record EditarHotelPedido(
+    [Required, StringLength(150)] string Nombre,
+    [Required, StringLength(250)] string Direccion);
+
+public sealed class EditarHotel(IAppDbContext db)
+{
+    public async Task<Resultado<HotelDto>> Ejecutar(int id, EditarHotelPedido pedido, CancellationToken ct)
+    {
+        var hotel = await db.Hoteles.FirstOrDefaultAsync(h => h.Id == id, ct);
+        if (hotel is null)
+            return Resultado.NoEncontrado<HotelDto>("El hotel no existe.");
+
+        var nombre = Texto.Linea(pedido.Nombre);
+        if (await db.Hoteles.AnyAsync(h => h.Id != id && h.Nombre == nombre, ct))
+            return Resultado.Conflicto<HotelDto>($"Ya existe un hotel llamado {nombre}.", "hotel_duplicado");
+
+        hotel.Editar(nombre, pedido.Direccion);
+        await db.SaveChangesAsync(ct);
+        return Resultado.Ok(new HotelDto(hotel.Id, hotel.IdEmpresa, hotel.Nombre, hotel.Direccion, hotel.Activo));
+    }
+}
+```
+
+- `FirstOrDefaultAsync` sin `IdCuenta`: el filtro global ya lo agrega. Un
+  hotel de otra cuenta no aparece y responde 404, no 403. Responder 403
+  confirmaría que ese id existe.
+- `h.Id != id`: al renombrar "Hotel Cusco" a "HOTEL CUSCO" no debe chocar
+  consigo mismo.
+- La revisión de duplicado da un mensaje claro. Si dos personas guardan el
+  mismo nombre a la vez, las dos pasan la revisión, y el índice único de la
+  base rechaza a la segunda: `ManejadorBaseDatos` (fase 10) responde 409
+  igual.
+- `SaveChangesAsync` dispara el `AuditoriaInterceptor`: llena
+  `usuario_edita` y `fecha_edita`, y guarda en `auditoria_cambio` solo las
+  columnas que cambiaron, con su valor antes y después. Si el nombre llega
+  igual, EF Core no marca nada como modificado y no queda historial.
+- No hay control de concurrencia. Si dos personas editan el mismo hotel, gana
+  la última. Para hoteles basta; en reservas y stock se usará la columna
+  `version`.
+
+### Paso 5. Eliminar y restablecer (escribir)
+
+#### Hoteles.Application/Empresas/CambiarEstadoHotel.cs
+
+```csharp
+using Hoteles.Application.Comun;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace Hoteles.Application.Empresas;
+
+public sealed partial class CambiarEstadoHotel(IAppDbContext db, IUsuarioActual usuario, ILogger<CambiarEstadoHotel> logger)
+{
+    public async Task<bool> Ejecutar(int id, bool activo, CancellationToken ct)
+    {
+        var hotel = await db.Hoteles.FirstOrDefaultAsync(h => h.Id == id, ct);
+        if (hotel is null)
+            return false;
+
+        if (activo)
+            hotel.Restablecer();
+        else
+            hotel.Desactivar();
+        await db.SaveChangesAsync(ct);
+        LogEstado(logger, id, activo, usuario.Id);
+        return true;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hotel {IdHotel} con activo = {Activo} por el usuario {IdUsuario}")]
+    private static partial void LogEstado(ILogger logger, int idHotel, bool activo, int idUsuario);
+}
+```
+
+- Un solo caso de uso para las dos acciones, porque solo cambia el valor de
+  `Activo`. El controller decide cuál pide.
+- Devuelve `bool` y no `Resultado<T>`: el único fallo posible es "no existe".
+  Cuando haya reglas (no desactivar un hotel con huéspedes alojados), pasará
+  a `Resultado` con un 409.
+- Repetir `DELETE` responde 204 otra vez: el hotel ya está inactivo, y eso
+  es lo que se pidió. DELETE es idempotente.
+- El log es el ejemplo de la fase 9 (paso 4), ahora completo. Junto con la
+  fila de `auditoria_cambio` quedan dos rastros: el log para buscar rápido y
+  la tabla para el historial que pide un auditor.
+
+### Paso 6. El controller completo (escribir)
+
+#### Hoteles.Api/Controllers/HotelesController.cs
+
+Reemplaza el archivo completo:
+
+```csharp
+using Hoteles.Application.Comun;
+using Hoteles.Application.Empresas;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hoteles.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/hoteles")]
+public sealed class HotelesController(IAppDbContext db) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> Listar([FromQuery] ListarHotelesFiltro filtro, ListarHoteles listar, CancellationToken ct) =>
+        Ok(await listar.Ejecutar(filtro, ct));
+
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> Obtener(int id, CancellationToken ct)
+    {
+        var hotel = await db.Hoteles.AsNoTracking()
+            .Where(h => h.Id == id)
+            .Select(h => new HotelDto(h.Id, h.IdEmpresa, h.Nombre, h.Direccion, h.Activo))
+            .FirstOrDefaultAsync(ct);
+        return hotel is null ? NotFound() : Ok(hotel);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Crear(CrearHotelPedido pedido, CrearHotel crear, CancellationToken ct)
+    {
+        var resultado = await crear.Ejecutar(pedido, ct);
+        return resultado.Exito
+            ? Created($"/api/hoteles/{resultado.Valor!.Id}", resultado.Valor)
+            : Error(resultado);
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Editar(int id, EditarHotelPedido pedido, EditarHotel editar, CancellationToken ct)
+    {
+        var resultado = await editar.Ejecutar(id, pedido, ct);
+        return resultado.Exito ? Ok(resultado.Valor) : Error(resultado);
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Eliminar(int id, CambiarEstadoHotel cambiar, CancellationToken ct) =>
+        await cambiar.Ejecutar(id, activo: false, ct) ? NoContent() : NotFound();
+
+    [HttpPost("{id:int}/restablecer")]
+    public async Task<IActionResult> Restablecer(int id, CambiarEstadoHotel cambiar, CancellationToken ct) =>
+        await cambiar.Ejecutar(id, activo: true, ct) ? NoContent() : NotFound();
+
+    private ObjectResult Error<T>(Resultado<T> resultado) =>
+        Problem(title: resultado.Error, statusCode: resultado.Estado,
+            extensions: new Dictionary<string, object?> { ["codigo"] = resultado.Codigo });
+}
+```
+
+- `[FromQuery]` en el filtro: con `[ApiController]`, un parámetro de tipo
+  complejo se espera en el body, y un GET no tiene body.
+- `{id:int}` en la ruta: `/api/hoteles/abc` responde 404 sin entrar a la
+  acción.
+- `Obtener` lee directo del contexto, como el `Listar` de la fase 8: no hay
+  reglas que proteger. `Listar` ahora tiene filtros, por eso pasó a
+  Application.
+- `Error` junta el `Problem(...)` que se repetía en `Crear` y `Editar`.
+- El controller sigue sin lógica: recibe, llama y traduce el resultado a un
+  código HTTP.
+
+### Paso 7. Registrar los casos de uso (escribir)
+
+En `Program.cs`, debajo de `AddScoped<CrearHotel>()`:
+
+```csharp
+    builder.Services.AddScoped<ListarHoteles>();                 // fase 12
+    builder.Services.AddScoped<EditarHotel>();                   // fase 12
+    builder.Services.AddScoped<CambiarEstadoHotel>();            // fase 12
+```
+
+Una línea por caso de uso. Con veinte módulos serán muchas líneas; cuando
+moleste, se registran todos los de Application con un solo método que los
+busca por reflexión. Hoy son cuatro y se leen de un vistazo.
+
+### Paso 8. Probarlo (hacer)
+
+Crea un token de otra cuenta para probar que no ve lo ajeno:
+
+```powershell
+dotnet user-jwts create --name 9 --claim cta=2 --claim rol=1
+```
+
+Y una cuenta 2 con un hotel, en pgAdmin:
+
+```sql
+INSERT INTO cuenta (nombre, activo, usuario_crea, fecha_crea) VALUES ('Otra cuenta', true, 1, now());
+INSERT INTO empresa (id_cuenta, ruc, razon_social, activo, usuario_crea, fecha_crea)
+VALUES (2, '20100070970', 'Otra SAC', true, 1, now());
+INSERT INTO hotel (id_cuenta, id_empresa, nombre, direccion, activo, usuario_crea, fecha_crea)
+VALUES (2, 3, 'Hotel Ajeno', 'x', true, 1, now());
+```
+
+Los ids salen de la demo: cuenta 2, empresa 3 y hotel 4. Si los tuyos son
+otros, ajústalos.
+
+Probado con .NET 11, EF Core 11, PostgreSQL 18 y un token de la cuenta 1
+(`sub` = 7):
+
+| Petición | Respuesta |
+|---|---|
+| `GET /api/hoteles` | 200, los 3 hoteles de la cuenta 1 con su razón social, ordenados por nombre, `"total":3` |
+| `GET /api/hoteles?nombre=CENTRO` | 200, solo "Hotel Centro" |
+| `GET /api/hoteles?tamano=2&pagina=2` | 200, un hotel, `"total":3` |
+| `GET /api/hoteles?idEmpresa=2&activo=true` | 200, solo "Hotel Cusco" |
+| `GET /api/hoteles?tamano=500` | 400, `Tamano` debe estar entre 1 y 100 |
+| `GET /api/hoteles/1` | 200 |
+| `GET /api/hoteles/4` (de la cuenta 2) | 404 |
+| `PUT`, `DELETE` o `POST .../restablecer` sobre el hotel 4 | 404 |
+| `PUT /api/hoteles/1` con `{"nombre":"Hotel Centro Lima","direccion":"Av. Abancay 123, Lima"}` | 200. En `auditoria_cambio`: `editar`, clave 1, `id_usuario` 7, `{"Nombre":{"antes":"Hotel Centro","despues":"Hotel Centro Lima"}}` |
+| `PUT /api/hoteles/2` con el nombre `hotel cusco` | 409, `hotel_duplicado` |
+| `PUT /api/hoteles/3` con `HOTEL CUSCO` (su propio nombre en mayúsculas) | 200 |
+| `DELETE /api/hoteles/2` | 204. Historial: `{"Activo":{"antes":true,"despues":false}}`. En el log: `Hotel 2 con activo = False por el usuario 7` |
+| `DELETE /api/hoteles/2` otra vez | 204 |
+| `GET /api/hoteles?activo=false` | 200, solo "Hotel Miraflores" |
+| `POST /api/hoteles/2/restablecer` | 204 |
+| `POST /api/hoteles` con `idEmpresa` 3 (de la cuenta 2) | 404, "La empresa no existe." |
+| Con el token de la cuenta 2: `GET /api/hoteles` | 200, solo "Hotel Ajeno" |
+
+En `Hoteles.Api.http`, debajo de lo que ya tienes:
+
+```http
+GET {{Hoteles.Api_HostAddress}}/api/hoteles?nombre=centro&tamano=10
+Authorization: Bearer {{token}}
+
+###
+
+PUT {{Hoteles.Api_HostAddress}}/api/hoteles/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"nombre":"Hotel Centro Lima","direccion":"Av. Abancay 123, Lima"}
+
+###
+
+DELETE {{Hoteles.Api_HostAddress}}/api/hoteles/2
+Authorization: Bearer {{token}}
+
+###
+
+POST {{Hoteles.Api_HostAddress}}/api/hoteles/2/restablecer
+Authorization: Bearer {{token}}
+```
+
+<details><summary>Preguntas de entrevista</summary>
+
+1. ¿Por qué un borrado lógico y no un `DELETE` de la fila?
+   Porque el hotel tiene historial (reservas, ventas, auditoría) que debe
+   seguir mostrando su nombre. Con borrado físico, o la FK lo impide o se
+   pierde ese historial. El costo: cada consulta debe decidir si muestra los
+   inactivos, y un nombre "eliminado" sigue ocupado en el índice único.
+2. ¿Por qué 404 y no 403 cuando el hotel es de otra cuenta?
+   Un 403 confirma que el id existe y es de alguien más. Con 404, para el
+   que pregunta, ese hotel no existe. Es la defensa contra BOLA (API1 de
+   OWASP).
+3. ¿PUT o PATCH para editar?
+   PUT reemplaza los campos editables completos y es idempotente: repetirlo
+   deja lo mismo. PATCH cambia solo lo que llega y sirve cuando el
+   formulario es parcial. Aquí el formulario manda nombre y dirección
+   juntos, así que PUT.
+4. ¿Por qué `OrderBy` con un desempate por `Id`?
+   Sin un orden único, la base puede devolver las filas empatadas en distinto
+   orden en cada consulta, y al paginar una fila sale dos veces o ninguna.
+5. ¿Paginación por número de página o por cursor?
+   Por página (`Skip`/`Take`) es simple y permite saltar a la página 7, pero
+   la base recorre todas las filas que salta. Por cursor ("después del id
+   X") va directo con el índice, pero solo avanza. Página para tablas
+   chicas como hoteles; cursor para reservas o movimientos (fase 11).
+6. Si dos usuarios renombran dos hoteles al mismo nombre a la vez, ¿qué pasa?
+   Los dos pasan el `AnyAsync`. El índice único rechaza al segundo en el
+   `SaveChanges` y `ManejadorBaseDatos` responde 409. La revisión en código
+   es para el mensaje; la garantía la da la base.
+7. ¿Qué pasa si te olvidas de que una entidad implemente `IPerteneceACuenta`?
+   Compila y funciona, pero sin filtro: cualquier cuenta ve sus filas. Por
+   eso la prueba con un token de otra cuenta es obligatoria en cada módulo,
+   y conviene una prueba automática que recorra las entidades del modelo y
+   falle si alguna con `IdCuenta` no tiene filtro.
+
+</details>
+
+---
+
 ## Anexo. Las fases 1 a 3 en un solo script
 
 Para repetir la base desde cero por consola (por ejemplo, para practicar antes
@@ -6883,6 +7468,7 @@ más rápido que arreglar un estado a medias.
 | Despliegue | `docs/GUIA_DESPLIEGUE.md` (Windows Server con IIS y Linux con Docker). |
 | Correos | Plantillas HTML que edita el admin y envío por bandeja de salida (diseño abajo). |
 | Comprobantes | Series compartidas entre hoteles de un mismo RUC (diseño abajo). |
+| Hora peruana | Pendiente (09/12/2026). Como `DateTimePeru.cs` de zenda (`CRECER.Common/Extensions`: `DateTime.UtcNow.NowPeru()`, usado unas 400 veces), pero mejorado: se sigue guardando en UTC (`timestamptz` y `fecha_crea` del interceptor) y se convierte a Perú solo donde importa el día local: fecha de operación de una reserva o venta, cierre del día, reportes por día y fecha de emisión de comprobantes. Con `TimeProvider` (ya registrado en la fase 10) y la zona `America/Lima` (IANA), no `SA Pacific Standard Time` de zenda, que es un id de Windows y en Docker con imágenes sin ICU o tzdata falla. Por decidir: un `IRelojPeru` en Application o un método de extensión, y si las columnas de solo fecha (`fecha_ingreso`) se guardan como `date` local. |
 
 ### Plantillas de correo (diseño)
 
