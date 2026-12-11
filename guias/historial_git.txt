@@ -95,3 +95,14 @@ Resultado: commit 40550a7. docs/img/image.png no se subio.
   git commit -m "Historial de comandos Git: fase 12"
   git push origin main
 Resultado: los dos commits quedaron en GitHub.
+
+[10/12/2026 21:08] - Commit del backend de la fase 13
+  git add backend
+  git commit -m "Backend: fase 13 (CRUD de empresas y piezas comunes) y corrección de la vulnerabilidad CVE-2026-128145"
+Resultado: commit 493d848. Las guias y docs/img/image.png no se subieron.
+
+[10/12/2026 21:08] - Agregar estas entradas al historial y subir
+  git add guias/historial_git.txt
+  git commit -m "Historial de comandos Git: fase 13"
+  git push origin main
+Resultado: los dos commits quedaron en GitHub.
