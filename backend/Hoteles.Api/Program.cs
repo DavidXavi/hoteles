@@ -3,7 +3,6 @@ using System.Security.Claims;
 using Hoteles.Api.Middleware;
 using Hoteles.Api.Seguridad;
 using Hoteles.Application.Comun;
-using Hoteles.Application.Empresas;
 using Hoteles.Infrastructure;
 using Hoteles.Infrastructure.Datos;
 using Scalar.AspNetCore;
@@ -40,10 +39,10 @@ try
     builder.Services.AddAuthentication().AddJwtBearer(o => o.MapInboundClaims = false);   // fase 8
     builder.Services.AddHttpContextAccessor();                   // fase 8
     builder.Services.AddScoped<IUsuarioActual, UsuarioActual>(); // fase 8
-    builder.Services.AddScoped<CrearHotel>();                    // fase 8
-    builder.Services.AddScoped<ListarHoteles>();                 // fase 12
-    builder.Services.AddScoped<EditarHotel>();                   // fase 12
-    builder.Services.AddScoped<CambiarEstadoHotel>();            // fase 12
+
+    // Todos los casos de uso (fase 13)
+    foreach (var tipo in typeof(ICasoDeUso).Assembly.GetTypes().Where(t => t.IsClass && !t.IsAbstract && t.IsAssignableTo(typeof(ICasoDeUso))))
+        builder.Services.AddScoped(tipo);
 
     var app = builder.Build();
 

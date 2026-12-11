@@ -9,7 +9,7 @@ public sealed record EditarHotelPedido(
     [Required, StringLength(150)] string Nombre,
     [Required, StringLength(250)] string Direccion);
 
-public sealed class EditarHotel(IAppDbContext db)
+public sealed class EditarHotel(IAppDbContext db) : ICasoDeUso
 {
     public async Task<Resultado<HotelDto>> Ejecutar(int id, EditarHotelPedido pedido, CancellationToken ct)
     {

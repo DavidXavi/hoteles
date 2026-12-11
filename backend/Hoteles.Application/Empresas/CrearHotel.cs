@@ -13,7 +13,7 @@ public sealed record CrearHotelPedido(
 
 public sealed record HotelDto(int Id, int IdEmpresa, string Nombre, string Direccion, bool Activo);
 
-public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario)
+public sealed class CrearHotel(IAppDbContext db, IUsuarioActual usuario) : ICasoDeUso
 {
     public async Task<Resultado<HotelDto>> Ejecutar(CrearHotelPedido pedido, CancellationToken ct)
     {

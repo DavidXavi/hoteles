@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Hoteles.Application.Empresas;
 
-public sealed partial class CambiarEstadoHotel(IAppDbContext db, IUsuarioActual usuario, ILogger<CambiarEstadoHotel> logger)
+public sealed partial class CambiarEstadoHotel(IAppDbContext db, IUsuarioActual usuario, ILogger<CambiarEstadoHotel> logger) : ICasoDeUso
 {
     public async Task<bool> Ejecutar(int id, bool activo, CancellationToken ct)
     {

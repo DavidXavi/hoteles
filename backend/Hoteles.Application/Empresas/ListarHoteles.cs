@@ -14,7 +14,7 @@ public sealed record ListarHotelesFiltro(
 
 public sealed record HotelFila(int Id, int IdEmpresa, string RazonSocial, string Nombre, string Direccion, bool Activo);
 
-public sealed class ListarHoteles(IAppDbContext db)
+public sealed class ListarHoteles(IAppDbContext db) : ICasoDeUso
 {
     public async Task<Pagina<HotelFila>> Ejecutar(ListarHotelesFiltro filtro, CancellationToken ct)
     {

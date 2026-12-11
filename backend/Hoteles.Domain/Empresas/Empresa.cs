@@ -2,7 +2,7 @@ using Hoteles.Domain.Comun;
 
 namespace Hoteles.Domain.Empresas;
 
-public class Empresa : EntidadAuditable, IPerteneceACuenta
+public class Empresa : EntidadAuditable, IPerteneceACuenta, IActivable
 {
     public int Id { get; private set; }
     public int IdCuenta { get; private set; }
@@ -21,6 +21,12 @@ public class Empresa : EntidadAuditable, IPerteneceACuenta
             throw new ReglaException("El RUC no es válido.", nameof(ruc));
         RazonSocial = Texto.Obligatorio(razonSocial);
     }
+
+    public void Editar(string razonSocial) => RazonSocial = Texto.Obligatorio(razonSocial);
+
+    public void Desactivar() => Activo = false;
+
+    public void Restablecer() => Activo = true;
 
     public static bool RucValido(string? ruc)
     {
